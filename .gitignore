@@ -1,0 +1,13 @@
+# Engine, network, and tablebase files are downloaded separately. See the README.
+*.exe
+*.dll
+*.pb.gz
+*.zip
+*.rtbw
+*.rtbz
+*.rtbm
+*.log
+
+nets/
+syzygy/
+lc0-bin/
