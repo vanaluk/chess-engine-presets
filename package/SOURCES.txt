@@ -1,0 +1,25 @@
+﻿Lc0 0.33.0-rc0, Windows CUDA 12
+https://github.com/LeelaChessZero/lc0/releases/tag/v0.33.0-rc0
+https://github.com/LeelaChessZero/lc0/tree/v0.33.0-rc0
+See leela/COPYING, leela/CUDA.txt, leela/README.txt and leela/mimalloc-LICENSE.
+
+BT4-it332
+https://lczero.org/play/networks/bestnets/
+https://storage.lczero.org/files/networks-contrib/BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz
+
+Stockfish 19, Windows x64
+https://github.com/official-stockfish/Stockfish/releases/tag/sf_19
+https://github.com/official-stockfish/Stockfish/tree/sf_19
+See stockfish19/Copying.txt.
+
+Syzygy 3-5 WDL and DTZ, Ronald de Man
+https://tablebase.lichess.ovh/tables/standard/
+http://tablebase.sesse.net/syzygy/3-4-5/
+https://github.com/andygun111/syzygy-3-4-5-piece-tablebases/tree/77385b3d79b6244d3364eae961cd9b9704f75826/files
+https://github.com/niklasf/syzygy-tables.info/blob/master/checksums/sha256
+See syzygy/3-4-5.sha256.
+
+Launchers and presets
+https://github.com/vanaluk/chess-engine-presets
+Build source/AnalysisLauncher.cs with the .NET Framework 4 x64 csc.exe compiler,
+using /codepage:65001 /platform:x64 and /define:STOCKFISH or /define:LC0.

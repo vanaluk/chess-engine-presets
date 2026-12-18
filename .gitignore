@@ -1,4 +1,4 @@
-# Engine, network, and tablebase files are downloaded separately. See the README.
+# External engine, network, tablebase and local build files
 *.exe
 *.dll
 *.pb.gz
@@ -7,7 +7,14 @@
 *.rtbz
 *.rtbm
 *.log
-
+*.part
+*.pyc
+__pycache__/
 nets/
 syzygy/
 lc0-bin/
+for-father/
+dist/
+analysis-status.txt
+chess-*.csv
+ram-*.csv

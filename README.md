@@ -1,143 +1,92 @@
-# chess-engine-presets
+# Chess engine presets for long analysis on Windows
 
-Optimal parameters for chess engines, starting with Leela Chess Zero.
+This project configures [Lc0](https://lczero.org/) and [Stockfish 19](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) for UCI analysis, one engine at a time. The desktop target is an RTX 5090 with 32 GiB VRAM and 64 GiB system RAM. The laptop profile was tested on an RTX 5070 Laptop with 8 GiB VRAM and 32 GiB system RAM. The desktop settings are starting values for measurement on that machine.
 
-UCI presets for long analysis. This repository currently covers Leela Chess Zero (Lc0) on NVIDIA RTX: the BT4-it332 network, the `cuda-fp16` backend, and local Syzygy tablebases. The engine binary, the network file, and the tablebases are not stored in git. They are large and are downloaded separately.
+- [Инструкция на русском языке](package/README-RU.txt)
+- [Desktop Lc0](lc0/rtx5090-64gb.config) · [Laptop Lc0](lc0/rtx5070-laptop.config) · [Stockfish launcher](stockfish/stockfish19.config)
+- [Windows launcher source](launchers/AnalysisLauncher.cs) · [Benchmark](scripts/Test-Chess.ps1) · [File sources](package/SOURCES.txt)
 
-Checked on an RTX 5070 Laptop with 8 GB of VRAM, NVIDIA driver 621.47, Windows. Lc0 0.32.1 CUDA 12 runs BT4 on that GPU (compute capability 12.0). `rtx5090-64gb.config` is the same engine and network for an RTX 5090, 64 GB of RAM, and a recent desktop i7, with the GPU fed by two CUDA streams.
+## Using the portable build
 
-## What to download
+Extract the entire archive. In Arena or another UCI GUI, add the two programs below as new engines to avoid carrying over old GUI settings.
 
-### Engine
+| UCI program | Use |
+| --- | --- |
+| `leela\lc0.exe` | Compare candidate moves and alternative plans on the GPU |
+| `stockfish19\stockfish19.exe` | Check critical replies and run extended single-line searches on the CPU |
 
-Stable build: [Lc0 0.32.1](https://github.com/LeelaChessZero/lc0/releases/tag/v0.32.1), file `lc0-v0.32.1-windows-gpu-nvidia-cuda12.zip`.
+The `*-engine.exe` files are the upstream binaries used by the launchers. The package includes the network, CUDA libraries and full 3–5 piece Syzygy WDL and DTZ sets. It runs offline. You can move the folder as a unit. Enable infinite analysis in the GUI. Save the variations to PGN, then unload the first engine before starting the other to release its memory.
 
-Direct link:
+When available, supply the move history from the game. In Lc0 classic, [MultiPV displays the best children of the same search tree](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/search.cc#L244-L277). Use MultiPV 3 to inspect alternatives and PerPVCounters to see visits per line. Return to total counters when monitoring the tree budget. In [Stockfish](https://github.com/official-stockfish/Stockfish/blob/sf_19/src/search.cpp#L284-L352), each additional line takes search work. Use MultiPV 1 for the deepest check of a candidate. Test its strongest counterplay by moving to the resulting position. Compare moves and evaluations over time within each engine, since the engines compute node counts and depth differently.
 
-https://github.com/LeelaChessZero/lc0/releases/download/v0.32.1/lc0-v0.32.1-windows-gpu-nvidia-cuda12.zip
+### Time controls and search limits
 
-Use the **cuda12** archive, not `cpu`, `onnx-dml`, or `nodll`. The `nodll` package does not include the CUDA libraries, and the engine will not start without them. Extract the whole archive. `cublas64_12.dll`, `cublasLt64_12.dll`, `cudart64_12.dll`, and the other files from the package must stay next to `lc0.exe`.
+Both launchers default to `infinite=yes` for analysis. Clock fields such as movetime and wtime are removed. An unrestricted timed search becomes `go infinite`. A timed command restricted to one move, e.g. `go movetime 150 searchmoves a2a3`, becomes `go infinite searchmoves a2a3`. Explicit depth, nodes and mate limits survive the conversion. Ponder commands are forwarded unchanged.
 
-[Lc0 0.33.0-rc0](https://github.com/LeelaChessZero/lc0/releases/tag/v0.33.0-rc0) (`lc0-v0.33.0-rc0-windows-gpu-nvidia-cuda12.zip`) evaluates the same network about 8% faster on the same RTX 5070. It is a release candidate. This repository uses 0.32.1 for an unattended long run. The configs also work with 0.33: the option names are the same.
+For timed play, change the setting to `infinite=no` in `leela\launcher.config` and `stockfish19\stockfish19.config`, then restart. Each launcher writes the latest search event to `analysis-status.txt` beside its executable if the folder is writable. Keep a separate PGN for permanent analysis.
 
-The NVIDIA driver has to be current. An old driver will not see an RTX 50-series (Blackwell) GPU.
+## Memory and CPU settings
 
-### Network
+The desktop launchers reserve 8 GiB of available RAM when sizing the search at startup. Under 48 GiB installed RAM they select smaller budgets and Lc0 uses the single-stream laptop fallback. This fallback is based on **system RAM**, so choose the laptop preset explicitly if a machine with a small GPU has more RAM. When available physical memory stays below 4 GiB for three consecutive checks, the launcher sends stop and reports the reason. Check free memory and paging during a long run. A large file cache or other applications can change the amount available.
 
-BT4-it332. This is the network Lc0 sends to TCEC and CCC. The file is about 365 MB:
+**Stockfish.** The default thread count is one less than the number of logical processors, with a minimum of one. The default hash ceiling is 49152 MiB. If 48 GiB is available when the launcher starts on a desktop, that yields a 40 GiB hash. A full 48 GiB hash needs at least 56 GiB available. On smaller systems the hash reserve is 6 GiB. The launcher keeps NumaPolicy at the engine default `auto`, sets Threads before Hash, and skips stale GUI startup values for those options. Changing [NUMA policy or Threads reallocates the hash](https://github.com/official-stockfish/Stockfish/blob/sf_19/src/engine.cpp#L199-L240). Later UCI edits to Hash are capped at the startup allocation. `STOCKFISH_THREADS`, `STOCKFISH_HASH_MB` and `STOCKFISH_SYZYGY` override the corresponding configuration inputs. The engine can replace old hash entries and continue a long search after the table fills.
 
-https://storage.lczero.org/files/networks-contrib/BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz
+**Lc0.** The [classic search](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/wrapper.cc#L108-L119) calculates a [visit budget](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/stoppers/stoppers.cc#L84-L101). With the supplied builds and a two-million-entry cache, the estimate is 280 million bytes for the cache and 184 bytes per visit. At `ramlimit-mb=20000` this allows about 107.17 million visits from a fresh root. The launcher may reduce the limit at startup, using a planning estimate of 450 bytes per visit and another 2 GiB for startup. Actual growth varies by position, cache occupancy and repeated visits. See [Lc0 memory guidance](https://lczero.org/play/troubleshoot/memory/).
 
-The list of strong networks, and why this one is first: [Best networks](https://lczero.org/play/networks/bestnets/).
+When Lc0 reaches its visit budget during infinite analysis, it can wait for Stop while the displayed line stays unchanged. Watch total nodes and the status file. Save the result and investigate an alternative reply in its own search. For example, 107 million visits at a hypothetical 20,000 visits/s take about 89 minutes. Opening a bigger time window cannot increase that budget.
 
-That page also links `BT4-1024x15x32h-swa-6147500.pb.gz` (about 330 MB, without the policy tune). This preset needs the file whose name ends in `policytune-332`. BT5 is weaker than BT4 at the same node count and is slower, so it is not used here. Smaller networks (BT3, T82, and the rest of that table) are for a GPU that cannot hold BT4. BT4 fits on an RTX 5070 with 8 GB and on an RTX 5090.
+## Lc0 profiles
 
-### Endgame tablebases
+| Option | Desktop 5090 | Laptop 5070 |
+| --- | ---: | ---: |
+| Backend | cuda-fp16 | cuda-fp16 |
+| multi_stream | true | false |
+| max_batch | 512 | 512 |
+| threads | 2 | 2 |
+| task-workers | 1 | 0 |
+| max-concurrent-searchers | 1 | 1 |
+| minibatch-size | 0 | 64 |
+| max-prefetch | 32 | 32 |
+| nncache | 2000000 | 2000000 |
+| ramlimit-mb | 20000 | 8000 |
 
-Lc0 reads Syzygy only: `.rtbw` (win, draw, or loss), `.rtbz` (distance to a capture, pawn move, or mate), and `.rtbm` when that file is present. It does not read Nalimov tablebases.
+[Task workers are allocated per search thread](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/search.h#L190-L214). The desktop preset uses two search threads and two helpers. A 4/4 configuration creates four search threads and sixteen helpers. [MaxConcurrentSearchers](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/search.cc#L1093-L1145) limits batch gathering and releases its slot before network inference. The [CUDA backend](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/neural/backends/cuda/network_cuda.cc#L955-L988) can run overlapping evaluations with multi_stream enabled. Automatic minibatch size uses a backend recommendation. Compare throughput and search results before increasing concurrency.
 
-File mirror: [tablebase.sesse.net/syzygy](http://tablebase.sesse.net/syzygy/).
+### Standalone Lc0 installation
 
-| Set | Directory | Size | When to get it |
-| --- | --- | --- | --- |
-| 3–5 pieces | [3-4-5](http://tablebase.sesse.net/syzygy/3-4-5/) | 939 MiB | Always. Download the whole directory |
-| 6-piece WDL | [6-WDL](http://tablebase.sesse.net/syzygy/6-WDL/) | 67.8 GiB | When about 70 GB is free on an SSD. Lc0 probes these files during search |
-| 6-piece DTZ | [6-DTZ](http://tablebase.sesse.net/syzygy/6-DTZ/) | 81.4 GiB | When the position being analysed already has 6 pieces |
-| 7 pieces | 7-WDL and 7-DTZ | 16.7 TiB | Skip |
+Use the full CUDA 12 Windows archive from [0.33.0-rc0](https://github.com/LeelaChessZero/lc0/releases/tag/v0.33.0-rc0) or [0.32.1](https://github.com/LeelaChessZero/lc0/releases/tag/v0.32.1). The portable build pins 0.33.0-rc0, a release candidate. The individual presets also parse on 0.32.1. These versions use different flag names for history filling and both default to fen_only, so the preset omits the flag. Leave CPuct and PolicyTemperature at their engine defaults.
 
-Lc0 does not query the online tablebase during search: there are too many probes. A position of up to 7 pieces that is already on the board can be queried through the Lichess API with `scripts/probe-tb.ps1`. Up to 6 pieces, the API also returns depth to mate. That replaces Nalimov for a one-shot lookup, not for the search tree.
+Extract the engine with its full set of DLLs into `C:\lc0`. Save [BT4-it332](https://storage.lczero.org/files/networks-contrib/BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz) under `C:\lc0\nets`. See [Lc0's network recommendations](https://lczero.org/play/networks/bestnets/). Put Syzygy files under `C:\lc0\syzygy\3-4-5`. Copy one of the Lc0 presets to `C:\lc0\lc0.config`, adjusting paths for your installation. Without the launcher, monitor memory manually and reduce the visit limit if necessary. The portable builder rewrites these paths relative to the engine directory.
 
-## Where to put the files
+## Endgame tables
 
-```text
-C:\lc0\
-  lc0.exe
-  cublas64_12.dll
-  cublasLt64_12.dll
-  cudart64_12.dll
-  the other files from the engine archive
-  lc0.config
-  nets\
-    BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz
-  syzygy\
-    3-4-5\
-      *.rtbw
-      *.rtbz
-    6-WDL\          optional
-```
+The package builder verifies 145 WDL and 145 DTZ files (983,957,920 bytes). The [manifest](scripts/syzygy-345.sha256) comes from the [Syzygy checksums](https://github.com/niklasf/syzygy-tables.info/blob/master/checksums/sha256). Place optional 6-piece WDL and DTZ files in `syzygy\6-WDL` and `syzygy\6-DTZ`, or list their existing directories one per line in `syzygy-extra.txt` at the package root. Both launchers read that file on startup. The same layout works for 7-WDL and 7-DTZ. The size of a tablebase on disk alone does not determine the RAM limit.
 
-`lc0.config` is a copy of a preset:
+Test a position with `position fen k7/2Q5/K7/8/8/8/8/8 w - - 0 1` followed by `go nodes 900`. Wait for bestmove before quitting. Check for mate in one and positive tbhits. More than one mating move is legal. For a separate online lookup, [probe-tb.ps1](scripts/probe-tb.ps1) sends a FEN to Lichess only when you run it. The engine launchers never use this service.
 
-- RTX 5090, 64 GB: [`lc0/rtx5090-64gb.config`](lc0/rtx5090-64gb.config)
-- RTX 5070 Laptop, 32 GB: [`lc0/rtx5070-laptop.config`](lc0/rtx5070-laptop.config)
+## Benchmarking on the target PC
 
-Edit `weights` and `syzygy-paths` if the files are not under `C:\lc0`. On Windows, separate Syzygy directories with a semicolon:
+Run `tools\Start-Test.cmd` in the extracted build with the analysis engines closed. The script needs Windows PowerShell 5.1, 6 GiB available RAM (5 GiB on systems below 48 GiB total) and nvidia-smi to identify a desktop RTX 5090 on GPU 0. It starts the raw engines, performs a warm-up, tests three positions in two rounds with reversed order, and saves local CSVs without modifying presets. Allow about 30 minutes on the desktop. Stockfish uses a 512 MiB test hash to compare thread counts. This does not establish the best hash size for a day-long search.
 
-```text
-syzygy-paths=C:\lc0\syzygy\3-4-5;C:\lc0\syzygy\6-WDL
-```
+The desktop trials vary task workers, prefetch, searchers, stream mode and batch size. Compare the same position and time across repeats. Inspect moves, depth, score, principal variation, nodes/s, and, for Lc0, network evaluations/s. Confirm finalists on your own positions. The optional Memory run records process private memory, working set and available RAM for the Light profile.
 
-If 6-piece WDL is installed, lower `ramlimit-mb` to `28000` in the 64 GB preset so Windows can keep hot tablebase pages in the file cache.
+~~~powershell
+.\scripts\Start-Test.cmd -Root D:\Chess\for-father -Mode Lc0 -Seconds 60 -Rounds 2
+.\scripts\Start-Test.cmd -Root D:\Chess\for-father -Mode Stockfish -Seconds 60 -Rounds 2
+.\scripts\Start-Test.cmd -Root D:\Chess\for-father -Mode Memory -Seconds 7200
+~~~
 
-## How to load it in a GUI
+## Building and testing the portable archive
 
-Any UCI GUI works. Lc0 documents [Nibbler, Banksia, Cute Chess, ChessBase, and others](https://lczero.org/play/gui/). Add the engine as `C:\lc0\lc0.exe`.
+Use Windows x64, the .NET Framework 4 x64 compiler, Python 3.10+ and curl.exe. Obtain the original engine packages and network from [SOURCES.txt](package/SOURCES.txt). The builder pins the executable and network SHA-256 hashes. Use the extracted Windows x64 Stockfish 19 executable and its license. Paths below are examples. Choose a fresh output directory for every build.
 
-Lc0 reads `lc0.config` from its own directory. No extra GUI setting is required while that file sits next to `lc0.exe`. If the config lives elsewhere, set the UCI option `ConfigFile` to its full path.
+~~~powershell
+# Skip the download if you already have the complete files locally.
+python -B scripts\fetch_syzygy.py D:\Chess\tables
+.\tests\Test-Launcher.ps1
+python -B scripts\build_package.py --lc0 D:\Chess\lc0-0.33.0-rc0 --stockfish D:\Chess\stockfish\stockfish-windows-x86-64.exe --license D:\Chess\stockfish\Copying.txt --network D:\Chess\BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz --tables D:\Chess\tables --output D:\Chess\dist
+python -m zipfile -e D:\Chess\dist\for-father.zip D:\Chess\unpacked
+python -B tests\smoke.py D:\Chess\unpacked\for-father
+~~~
 
-Two settings are not in the config file:
-
-- **Ponder**, when the GUI can think on the opponent's time. In correspondence chess that uses the opponent's clock.
-- Move time is set by the GUI, not by the config. Seven days is `604800000` ms, fourteen days is `1209600000` ms. Many GUIs cannot pass more than about 24 days. When the tree hits `ramlimit-mb`, Lc0 still returns a best move if time remains.
-
-`CPuct` and `PolicyTemperature` are omitted on purpose. The Lc0 0.32.1 defaults are tuned for BT4-it332.
-
-## Filling the RTX 5090 and the i7
-
-Lc0 does not get faster by pinning a thread to every logical processor. The search shares one lock, and the official task-worker heuristic stops at 4 even on a many-core CPU. The 5090 preset therefore uses the CPU only where it keeps the GPU busy:
-
-| Setting | Value | Role |
-| --- | --- | --- |
-| `backend-opts` | `multi_stream=true,max_batch=512` | Two CUDA streams. The card evaluates one batch while the next is uploaded. `max_batch` keeps each workspace inside 32 GB |
-| `threads` | 4 | Search threads that walk the tree and build batches |
-| `max-concurrent-searchers` | 2 | Two batches may be in flight, matching the two streams |
-| `task-workers` | 4 | Extra CPU threads for tree updates. This is the top of Lc0's own heuristic |
-| `minibatch-size` | 0 | The backend picks `2 * SM count`. On an RTX 5090 that is about 340 positions per batch, capped by `max_batch` |
-| `max-prefetch` | 256 | Speculative evals so the GPU is not idle when a full batch is not ready yet |
-
-That is 8 CPU threads of real Lc0 work. On a recent i7 the remaining cores are left for Windows, the chess GUI, and reading Syzygy. Raising `threads` toward the full processor count makes those threads wait on each other and the GPU waits with them.
-
-`minibatch-size=0` is already the GPU-sized batch. On the RTX 5070 Laptop, batches from 48 to 192 ran at nearly the same speed once the 72 W limit was hit, so a hand-picked batch did not help. The same rule is what produces the large batch on the 5090.
-
-Do not copy `multi_stream=true` onto the 8 GB laptop preset. With two full workspaces that card sat at about 7.8 GB and the search dropped from about 5,000 nodes/s to about 240. Two threads and a single stream already hold that GPU at its power limit. The laptop file stays at `threads=2`.
-
-If Task Manager on the 5090 shows GPU compute well under about 95% for more than a few seconds, try `threads=6` and `max-concurrent-searchers=3`. If nodes per second fall instead of rising, go back to 4 and 2.
-
-## Why the search runs out of memory
-
-Lc0 keeps the whole search tree in RAM. On an RTX 5070 Laptop, 250,000 nodes from the starting position used about 414 MB (about 1.7 KB per node) in 50 seconds, around 5,000 nodes per second. Of 64 GB, about 45–50 GB can go to the tree, which is on the order of 25–35 million nodes. Past that, `ramlimit-mb` stops new nodes from being added. A week on one position does not grow the tree further. A faster GPU only reaches the same ceiling sooner.
-
-To spend a long time control, search each opponent reply as its own tree. The first run, up to the memory limit, produces the best move and the main line. Then set the position after an alternative reply and search again up to `ramlimit-mb`. `multipv` is 1 in these presets, so the whole memory budget goes to one best move. A separate short run with `multipv=3` shows the neighbouring moves, and each of those lines is shallower.
-
-## Check that it works
-
-From `C:\lc0`, once `lc0.config` is next to `lc0.exe`:
-
-```text
-lc0.exe
-uci
-isready
-position fen k7/2Q5/K7/8/8/8/8/8 w - - 0 1
-go nodes 300
-quit
-```
-
-The log should show the network loading, then `Loading Syzygy tablebases`, then `Found ... WDL`. On this position (white king on a6, queen on c7, black king on a8) the expected result is `bestmove c7c8`, mate in one, and `tbhits` greater than zero in the `info` line. If Syzygy does not load, `syzygy-paths` does not point at the directory that contains the `.rtbw` and `.rtbz` files.
-
-A position of up to seven pieces, without local files:
-
-```powershell
-powershell -File scripts\probe-tb.ps1 "4k3/8/8/8/8/8/8/4K2Q w - - 0 1"
-```
-
-For this queen-versus-king position the API returns `win`, mate in 13 plies, with `Qb7` and `Qh7` as the shortest moves. In the move list, `loss` means the opponent is lost after that move, so the move wins.
+The unit tests exercise clock conversion and memory calculations. The integration test runs both launchers against the extracted engines, checks searchmoves, Stop, node limits and three- and five-piece tablebase hits, and deliberately triggers a small Lc0 visit limit. It writes status files only inside the test copy. Keep engines, DLLs, weights, tables, archives and generated logs outside Git.
