@@ -18,3 +18,8 @@ dist/
 analysis-status.txt
 chess-*.csv
 ram-*.csv
+auto-settings.ini
+auto-settings.pending
+tuning.lock
+tuning-backups/
+РЕЗУЛЬТАТ.txt

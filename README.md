@@ -8,7 +8,7 @@ This project configures [Lc0](https://lczero.org/) and [Stockfish 19](https://gi
 
 ## Using the portable build
 
-Extract the entire archive. In Arena or another UCI GUI, add the two programs below as new engines to avoid carrying over old GUI settings.
+Extract the entire archive. With Arena closed, double-click `tools\Start-Test.cmd` once for automatic tuning on that computer. Both launchers pick up the result on their next start. In Arena or another UCI GUI, add the two programs below as new engines to avoid carrying over old GUI settings.
 
 | UCI program | Use |
 | --- | --- |
@@ -27,9 +27,9 @@ For timed play, change the setting to `infinite=no` in `leela\launcher.config` a
 
 ## Memory and CPU settings
 
-The desktop launchers reserve 8 GiB of available RAM when sizing the search at startup. Under 48 GiB installed RAM they select smaller budgets and Lc0 uses the single-stream laptop fallback. This fallback is based on **system RAM**, so choose the laptop preset explicitly if a machine with a small GPU has more RAM. When available physical memory stays below 4 GiB for three consecutive checks, the launcher sends stop and reports the reason. Check free memory and paging during a long run. A large file cache or other applications can change the amount available.
+The desktop launchers reserve 8 GiB of available RAM when sizing the search at startup. Under 48 GiB installed RAM they select smaller budgets. Without a tuned profile Lc0 then uses the single-stream laptop fallback. This fallback is based on **system RAM**, so choose the laptop preset explicitly if a machine with a small GPU has more RAM. When available physical memory stays below 4 GiB for three consecutive checks, the launcher sends stop and reports the reason. Check free memory and paging during a long run. A large file cache or other applications can change the amount available.
 
-**Stockfish.** The default thread count is one less than the number of logical processors, with a minimum of one. The default hash ceiling is 49152 MiB. If 48 GiB is available when the launcher starts on a desktop, that yields a 40 GiB hash. A full 48 GiB hash needs at least 56 GiB available. On smaller systems the hash reserve is 6 GiB. The launcher keeps NumaPolicy at the engine default `auto`, sets Threads before Hash, and skips stale GUI startup values for those options. Changing [NUMA policy or Threads reallocates the hash](https://github.com/official-stockfish/Stockfish/blob/sf_19/src/engine.cpp#L199-L240). Later UCI edits to Hash are capped at the startup allocation. `STOCKFISH_THREADS`, `STOCKFISH_HASH_MB` and `STOCKFISH_SYZYGY` override the corresponding configuration inputs. The engine can replace old hash entries and continue a long search after the table fills.
+**Stockfish.** The default thread count is one less than the number of logical processors, with a minimum of one. The default hash ceiling is 49152 MiB. If 48 GiB is available when the launcher starts on a desktop, that yields a 40 GiB hash. A full 48 GiB hash needs at least 56 GiB available. On smaller systems the hash reserve is 6 GiB. The launcher keeps NumaPolicy at the engine default `auto`, sets Threads before Hash, and skips stale GUI startup values for those options. Changing [NUMA policy or Threads reallocates the hash](https://github.com/official-stockfish/Stockfish/blob/sf_19/src/engine.cpp#L199-L240). Without automatic tuning, later UCI edits to Hash are capped at the startup allocation and `STOCKFISH_THREADS` overrides the thread setting. With a tuned profile, its thread count takes precedence and cached GUI edits to Threads and Hash are ignored. `STOCKFISH_HASH_MB` and `STOCKFISH_SYZYGY` override the corresponding configuration inputs. The engine can replace old hash entries and continue a long search after the table fills.
 
 **Lc0.** The [classic search](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/wrapper.cc#L108-L119) calculates a [visit budget](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/stoppers/stoppers.cc#L84-L101). With the supplied builds and a two-million-entry cache, the estimate is 280 million bytes for the cache and 184 bytes per visit. At `ramlimit-mb=20000` this allows about 107.17 million visits from a fresh root. The launcher may reduce the limit at startup, using a planning estimate of 450 bytes per visit and another 2 GiB for startup. Actual growth varies by position, cache occupancy and repeated visits. See [Lc0 memory guidance](https://lczero.org/play/troubleshoot/memory/).
 
@@ -64,11 +64,19 @@ The package builder verifies 145 WDL and 145 DTZ files (983,957,920 bytes). The 
 
 Test a position with `position fen k7/2Q5/K7/8/8/8/8/8 w - - 0 1` followed by `go nodes 900`. Wait for bestmove before quitting. Check for mate in one and positive tbhits. More than one mating move is legal. For a separate online lookup, [probe-tb.ps1](scripts/probe-tb.ps1) sends a FEN to Lichess only when you run it. The engine launchers never use this service.
 
-## Benchmarking on the target PC
+## Automatic tuning on the target PC
 
-Run `tools\Start-Test.cmd` in the extracted build with the analysis engines closed. The script needs Windows PowerShell 5.1, 6 GiB available RAM (5 GiB on systems below 48 GiB total) and nvidia-smi to identify a desktop RTX 5090 on GPU 0. It starts the raw engines, performs a warm-up, tests three positions in two rounds with reversed order, and saves local CSVs without modifying presets. Allow about 30 minutes on the desktop. Stockfish uses a 512 MiB test hash to compare thread counts. This does not establish the best hash size for a day-long search.
+Double-click `tools\Start-Test.cmd` with no arguments. The Windows PowerShell 5.1 script uses the raw engine binaries for timing, with a warm-up and two rounds of three positions per candidate in opposite orders. Allow about 30 minutes on the desktop. All processing is local. Start with the engines closed and at least 6 GiB free on the desktop. A laptop short of memory uses a smaller test hash and can wait up to 30 seconds between trials for memory to be released.
 
-The desktop trials vary task workers, prefetch, searchers, stream mode and batch size. Compare the same position and time across repeats. Inspect moves, depth, score, principal variation, nodes/s, and, for Lc0, network evaluations/s. Confirm finalists on your own positions. The optional Memory run records process private memory, working set and available RAM for the Light profile.
+- **Lc0** compares six profiles for a desktop RTX 5090 with 32 GiB VRAM identified by nvidia-smi on GPU 0. They vary search threads, helpers, concurrency, prefetch, minibatch and stream mode. Other hardware uses three single-stream variants.
+- **Stockfish** compares physical cores when known, logical processors minus one, and all logical processors. Duplicate counts are tested once. To keep trials comparable the test hash is 512 MiB (128 MiB on a busy laptop). The operational hash and Lc0 visit limits are sized anew at every normal startup.
+- **Selection** uses only complete runs with positive depth, nodes, and nodes per second and a valid move. Within each engine, depth and NPS are divided by the best value for the same position and round. Each score is the geometric mean of these ratios with 60% weight on depth and 40% on speed. Within 1% of the top score the lower thread count including helpers wins. This ranks measured performance on the test suite. It cannot establish long-run playing strength or guarantee the best move.
+- **Activation** writes a candidate to `auto-settings.pending`. Both launchers must report the correct selection and finish a restricted UCI search. Only then does a single file replacement activate `auto-settings.ini` for both engines. Interrupted or failed checks leave the previous selection intact. The current configuration files, Syzygy paths and analysis clock preferences stay in place. The result is matched to the Windows computer name, logical processor count and rounded total RAM. Run the test again after hardware changes.
+- **Recovery** is available via `tools\Restore-Settings.cmd`. It restores the previous selection, or the built-in presets after the first tuning. Earlier selections are stored in `tuning-backups`. The summary `РЕЗУЛЬТАТ.txt` is in the package root. Detailed CSVs stay beside the script by default.
+
+### Diagnostic modes
+
+Calling the script with arguments runs diagnostics without applying changes unless `-AutoTune` is specified. To run automatic selection explicitly, use `Start-Test.cmd -AutoTune`. Single-engine and memory modes are measurement only. The Memory run records private memory, working set and available RAM for a fixed reference profile.
 
 ~~~powershell
 .\scripts\Start-Test.cmd -Root D:\Chess\for-father -Mode Lc0 -Seconds 60 -Rounds 2
@@ -84,9 +92,10 @@ Use Windows x64, the .NET Framework 4 x64 compiler, Python 3.10+ and curl.exe. O
 # Skip the download if you already have the complete files locally.
 python -B scripts\fetch_syzygy.py D:\Chess\tables
 .\tests\Test-Launcher.ps1
+.\tests\Test-AutoSettings.ps1
 python -B scripts\build_package.py --lc0 D:\Chess\lc0-0.33.0-rc0 --stockfish D:\Chess\stockfish\stockfish-windows-x86-64.exe --license D:\Chess\stockfish\Copying.txt --network D:\Chess\BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz --tables D:\Chess\tables --output D:\Chess\dist
 python -m zipfile -e D:\Chess\dist\for-father.zip D:\Chess\unpacked
 python -B tests\smoke.py D:\Chess\unpacked\for-father
 ~~~
 
-The unit tests exercise clock conversion and memory calculations. The integration test runs both launchers against the extracted engines, checks searchmoves, Stop, node limits and three- and five-piece tablebase hits, and deliberately triggers a small Lc0 visit limit. It writes status files only inside the test copy. Keep engines, DLLs, weights, tables, archives and generated logs outside Git.
+The unit tests exercise clock conversion, memory calculations, profile ranking and recovery. The integration test runs both launchers against the extracted engines, checks searchmoves, Stop, node limits and three- and five-piece tablebase hits, and deliberately triggers a small Lc0 visit limit. It writes status files only inside the test copy. Keep engines, DLLs, weights, tables, archives and generated logs outside Git.

@@ -1,13 +1,18 @@
-﻿# For Windows PowerShell 5.1. Only the benchmark CSV files are written.
+﻿# Windows PowerShell 5.1. With no switches this script only measures. Start-Test.cmd opts into tuning.
 [CmdletBinding()]
 param(
   [string]$Root,
   [ValidateSet('All','Lc0','Stockfish','Memory')][string]$Mode = 'All',
   [ValidateRange(2,86400)][int]$Seconds = 30,
   [ValidateRange(1,6)][int]$Rounds = 2,
-  [string]$ResultsDir = $PSScriptRoot
+  [string]$ResultsDir,
+  [switch]$AutoTune,
+  [switch]$Restore
 )
 $ErrorActionPreference = 'Stop'
+if (-not $ResultsDir) { $ResultsDir = $PSScriptRoot }
+. (Join-Path $PSScriptRoot 'AutoSettings.ps1')
+if ($AutoTune -and ($Restore -or $Mode -ne 'All')) { throw 'Автонастройка требует полного теста обоих движков.' }
 Add-Type -AssemblyName Microsoft.VisualBasic
 $ram = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
 if (-not $Root) {
@@ -17,6 +22,18 @@ if (-not $Root) {
 }
 if (-not $Root) { throw 'Specify -Root with the path to the extracted for-father folder.' }
 $Root = (Resolve-Path -LiteralPath $Root).Path
+$lock = $null
+try {
+if ($AutoTune -or $Restore) {
+  try {
+    $lock = [IO.FileStream]::new((Join-Path $Root 'tuning.lock'),[IO.FileMode]::OpenOrCreate,
+      [IO.FileAccess]::ReadWrite,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
+  } catch { throw 'Проверка уже идёт или папка недоступна для записи.' }
+  if ($Restore) { Undo-ChessProfile $Root; return }
+  Assert-EnginesClosed $Root
+  Write-Host 'Автоматический подбор настроек Лейлы и Стокфиша' -ForegroundColor Cyan
+  Write-Host 'Оставьте окно открытым до завершения. Пока идёт проверка, не запускайте Arena.'
+}
 $leela = Join-Path $Root 'leela\lc0-engine.exe'
 $fish = Join-Path $Root 'stockfish19\stockfish19-engine.exe'
 $net = 'BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz'
@@ -26,6 +43,13 @@ $trace = Join-Path $ResultsDir "ram-$stamp.csv"
 $logical = [Environment]::ProcessorCount
 $stopFreeGiB = if ($ram.TotalPhysicalMemory -lt 48GB) { 3 } else { 4 }
 $startFree = ($stopFreeGiB + 2) * 1GB
+$testHash = 512
+if ($Mode -ne 'Memory' -and $ram.TotalPhysicalMemory -lt 48GB -and $ram.AvailablePhysicalMemory -lt 6GB) {
+  # Keep the whole comparison on the same smaller hash on a busy laptop.
+  $testHash = 128
+  $startFree = 3.25GB
+  $stopFreeGiB = 2
+}
 $physical = 0
 $cpu = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0','ProcessorNameString','CPU').Trim()
 try { $physical = [int]((Get-CimInstance Win32_Processor -ErrorAction Stop | Measure-Object NumberOfCores -Sum).Sum) } catch {}
@@ -36,7 +60,7 @@ if (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue) {
 $desktop = $gpu -match 'RTX 5090\s*,\s*(\d+)' -and [int]$Matches[1] -ge 30000
 Write-Host "$cpu | $physical physical, $logical logical | $gpu"
 Write-Host "RAM $([math]::Round($ram.TotalPhysicalMemory/1GB,1)) GiB, available $([math]::Round($ram.AvailablePhysicalMemory/1GB,1)) GiB"
-if ($Mode -ne 'Stockfish' -and -not $desktop) { Write-Host 'No desktop 5090 with 32 GB detected on GPU 0. Using single-stream laptop trials.' }
+if ($Mode -ne 'Stockfish' -and -not $desktop) { Write-Host 'Используется набор тестов с одним потоком CUDA.' }
 if ($Mode -ne 'Memory' -and $Seconds -gt 600) { throw 'Use -Mode Memory for long measurements.' }
 $positions = [ordered]@{
   Spanish = 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4'
@@ -45,7 +69,8 @@ $positions = [ordered]@{
 }
 function New-LcTrial($label,$stream,$threads,$workers,$gather,$prefetch,$batch) {
   $opts = "--weights=$net --backend=cuda-fp16 --backend-opts=multi_stream=$stream,max_batch=512 --threads=$threads --task-workers=$workers --max-concurrent-searchers=$gather --max-prefetch=$prefetch --minibatch-size=$batch --nncache=2000000 --ramlimit-mb=20000 --multipv=1 --smart-pruning-factor=0 --move-overhead=0 --show-eps"
-  [pscustomobject]@{Engine='Lc0'; Label=$label; Exe=$leela; Options=$opts; Threads=$threads}
+  [pscustomobject]@{Engine='Lc0'; Label=$label; Exe=$leela; Options=$opts; Threads=$threads
+    Workers=$workers; Stream=$stream; Gather=$gather; Prefetch=$prefetch; Batch=$batch}
 }
 $trials = @()
 if ($Mode -ne 'Stockfish') {
@@ -86,7 +111,8 @@ function Send-UciLine($command) {
   $proc.StandardInput.WriteLine($command)
   $proc.StandardInput.Flush()
 }
-function Read-UciUntil($keyword, [int]$timeout) {
+function Read-UciUntil($keyword, [int]$timeout, [switch]$Capture) {
+  $captured = [Text.StringBuilder]::new()
   $timer = [Diagnostics.Stopwatch]::StartNew()
   $last = ''
   $recordAt = 0
@@ -99,10 +125,11 @@ function Read-UciUntil($keyword, [int]$timeout) {
     if ($ready) {
       $line = $read.Result
       if ($null -eq $line) { throw "Engine closed before $keyword" }
+      if ($Capture) { [void]$captured.AppendLine($line) }
       if ($line -match '^id name (.+)') { $script:versionName = $Matches[1] }
       if ($line -match '^(Unknown command|No such option|ERROR|Exception|error )') { throw $line }
       if ($line -match '^info depth .* nodes \d+' -and $line -match ' pv \S') { $last = $line }
-      if ($line.StartsWith($keyword)) { return [pscustomobject]@{Info=$last;Answer=$line;Reason=$reason} }
+      if ($line.StartsWith($keyword)) { return [pscustomobject]@{Info=$last;Answer=$line;Reason=$reason;Lines=$captured.ToString()} }
       $read = $proc.StandardOutput.ReadLineAsync()
     }
     $sec = [int][math]::Floor($timer.Elapsed.TotalSeconds)
@@ -147,7 +174,7 @@ function Invoke-ChessTrial($spec,$round) {
     $null = Read-UciUntil 'uciok' 90
     if ($spec.Engine -eq 'Stockfish') {
       Send-UciLine "setoption name Threads value $($spec.Threads)"
-      Send-UciLine 'setoption name Hash value 512'
+      Send-UciLine "setoption name Hash value $testHash"
       Send-UciLine 'setoption name MultiPV value 1'
       Send-UciLine 'setoption name Move Overhead value 0'
       Send-UciLine 'setoption name UCI_ShowWDL value true'
@@ -160,7 +187,8 @@ function Invoke-ChessTrial($spec,$round) {
     $null = Read-UciUntil 'bestmove' 120
     $tracking = $true
     foreach ($key in $positions.Keys) {
-      Write-Host "Round $round  $($spec.Label)  $key  $Seconds s"
+      $script:done++
+      Write-Host "[$script:done/$total]  $($spec.Label)  $key  $Seconds с  (круг $round из $Rounds)"
       Send-UciLine 'ucinewgame'
       Send-UciLine 'isready'
       $null = Read-UciUntil 'readyok' 90
@@ -184,7 +212,7 @@ function Invoke-ChessTrial($spec,$round) {
         TimeMs=$ms;Status=$status;Hashfull=Get-UciNumber $info 'hashfull';TBHits=Get-UciNumber $info 'tbhits'
         PrivateMiB=[math]::Round($proc.PrivateMemorySize64/1MB,1);AvailableGiB=[math]::Round($ram.AvailablePhysicalMemory/1GB,2)
         Cpu=$cpu;Gpu=$gpu;Logical=$logical;Physical=$physical;Threads=$spec.Threads
-        Settings=if($spec.Engine -eq 'Stockfish'){'Hash=512 MultiPV=1 NumaPolicy=auto'}else{$spec.Options}
+        Settings=if($spec.Engine -eq 'Stockfish'){"Hash=$testHash MultiPV=1 NumaPolicy=auto"}else{$spec.Options}
         FEN=$positions[$key];Info=$info
       } | Export-Csv -LiteralPath $csv -NoTypeInformation -Append -Encoding UTF8
     }
@@ -199,7 +227,11 @@ function Invoke-ChessTrial($spec,$round) {
     $proc.Dispose()
   }
 }
-Write-Host "Results: $csv"
+$script:done = 0
+$total = $positions.Count * $Rounds * $trials.Count
+$minutes = [Math]::Ceiling(($total * $Seconds + $trials.Count * $Rounds * 8) / 60)
+Write-Host "Примерное время — $minutes мин. Замеров — $total."
+Write-Host "CSV: $csv"
 if ($Mode -eq 'Memory') { Write-Host "RAM trace: $trace" }
 $failures = 0
 for ($round=1; $round -le $Rounds; $round++) {
@@ -219,4 +251,16 @@ if (Test-Path -LiteralPath $csv) {
   } | Format-Table -AutoSize
 } else { throw 'There were no completed measurements.' }
 Write-Host "CSV: $csv"
-if ($failures) { throw "$failures tests failed. See warnings above." }
+if ($AutoTune) {
+  if ($failures) { Write-Warning 'Неудачные варианты будут исключены.' }
+  Save-ChessWinners $trials @(Import-Csv -LiteralPath $csv) @($positions.Keys) $Rounds $Root $ram $stamp
+} elseif ($failures) { throw "$failures tests failed. See warnings above." }
+} catch {
+  if ($Restore) { Write-Host 'Не удалось восстановить настройки.' -ForegroundColor Red }
+  elseif ($AutoTune) { Write-Host 'Настройки не изменены. Закройте Arena и другие тяжёлые программы, затем повторите тест.' -ForegroundColor Yellow }
+  Write-Host $_.Exception.Message -ForegroundColor Red
+  Write-Verbose $_.ScriptStackTrace
+  exit 1
+} finally {
+  if ($null -ne $lock) { $lock.Dispose() }
+}

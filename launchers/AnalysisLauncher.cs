@@ -21,6 +21,7 @@ internal static class AnalysisLauncher {
     private static readonly string Dir = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly object WriteLock = new object();
     private static volatile bool searching;
+    private static bool checking;
     private static volatile bool watchVisits;
     private static volatile bool exiting;
     private static string lastInfo = "";
@@ -98,6 +99,44 @@ internal static class AnalysisLauncher {
         return Math.Min(requested, limit);
     }
 
+    // One file switches both engines together. Invalid and foreign profiles are ignored.
+    // Only the internal preflight command is allowed to read the uncommitted candidate.
+    private static Dictionary<string,string> Tuning(bool check, Memory mem) {
+        string path = Path.Combine("..", check ? "auto-settings.pending" : "auto-settings.ini");
+        if (!check && !File.Exists(Path.Combine(Dir, path))) return null;
+        try {
+            var t = Load(path);
+            if (t["version"] != "1" ||
+                !String.Equals(t["host"],Environment.MachineName,StringComparison.OrdinalIgnoreCase) ||
+                t["logical"] != Environment.ProcessorCount.ToString() ||
+                t["ram-gib"] != ((mem.total + (1UL << 29)) >> 30).ToString() ||
+                !Regex.IsMatch(t["lc-profile"], @"^[A-Za-z0-9]+$") ||
+                !Regex.IsMatch(t["lc-stream"], @"^(true|false)$") ||
+                !Regex.IsMatch(t["lc-threads"], @"^(2|4)$") ||
+                !Regex.IsMatch(t["lc-workers"], @"^(0|1|4)$") ||
+                !Regex.IsMatch(t["lc-gather"], @"^(1|2)$") ||
+                !Regex.IsMatch(t["lc-prefetch"], @"^(32|256)$") ||
+                !Regex.IsMatch(t["lc-batch"], @"^(0|64|192)$") ||
+                Positive(t["sf-threads"],0) == 0 ||
+                Positive(t["sf-threads"],0) > Environment.ProcessorCount)
+                throw new InvalidDataException("Tuning file is invalid or belongs to another PC.");
+            return t;
+        } catch (Exception error) {
+            if (check) throw;
+            Console.Error.WriteLine("Ignored auto-settings.ini: " + error.Message);
+            return null;
+        }
+    }
+
+    private static void AddTunedOptions(Dictionary<string,string> t, List<string> args) {
+        args.Add("--backend-opts=multi_stream=" + t["lc-stream"] + ",max_batch=512");
+        args.Add("--threads=" + t["lc-threads"]);
+        args.Add("--task-workers=" + t["lc-workers"]);
+        args.Add("--max-concurrent-searchers=" + t["lc-gather"]);
+        args.Add("--minibatch-size=" + t["lc-batch"]);
+        args.Add("--max-prefetch=" + t["lc-prefetch"]);
+    }
+
     private static string Tables(string configured) {
         var candidates = new List<string>(configured.Split(';'));
         string extra = Path.Combine(Dir, "..", "syzygy-extra.txt");
@@ -147,6 +186,7 @@ internal static class AnalysisLauncher {
     }
 
     private static void Status(string message) {
+        if (checking) return;  // Keep the user's last analysis intact during calibration.
         try {
             File.WriteAllText(Path.Combine(Dir, "analysis-status.txt"),
                 DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine +
@@ -205,6 +245,8 @@ internal static class AnalysisLauncher {
         var cfg = Load(Settings);
         bool infinite = !Get(cfg, "infinite", "yes").Equals("no", StringComparison.OrdinalIgnoreCase);
         var mem = Snapshot();
+        checking = args.Length == 1 && args[0] == "--check-tuning";
+        var tuned = Tuning(checking,mem);
         int available = (int)(mem.available / 1048576);
         bool small = mem.total < 48UL * 1024 * 1048576;
         int reserve = small ? 4096 : 8192;
@@ -214,9 +256,12 @@ internal static class AnalysisLauncher {
 #if STOCKFISH
         int threads = Positive(Environment.GetEnvironmentVariable("STOCKFISH_THREADS"),
             Positive(Get(cfg,"threads","auto"),Math.Max(1,Environment.ProcessorCount-1)));
+        if (tuned != null) threads = Positive(tuned["sf-threads"],threads);
         threads = Math.Min(Environment.ProcessorCount,threads);
         int requested = Positive(Environment.GetEnvironmentVariable("STOCKFISH_HASH_MB"),
             Positive(Get(cfg,"hash-mb","49152"),49152));
+        // Preflight validates the chosen thread count without reserving a multi-hour hash.
+        if (checking) requested = Math.Min(requested,512);
         int hash = HashSize(requested,available,Math.Max(6144,reserve));
         tables = Tables(Environment.GetEnvironmentVariable("STOCKFISH_SYZYGY") ??
                         Get(cfg,"syzygy-paths",""));
@@ -230,7 +275,9 @@ internal static class AnalysisLauncher {
         tables = Tables(Get(lc,"syzygy-paths",""));
         int tree = TreeSize(Positive(Get(lc,"ramlimit-mb","20000"),20000),available,
                            reserve,Positive(Get(lc,"nncache","2000000"),2000000));
-        if (small) {
+        if (tuned != null) {
+            AddTunedOptions(tuned, arguments);
+        } else if (small) {
             arguments.Add("--backend-opts=multi_stream=false,max_batch=512");
             arguments.Add("--threads=2");
             arguments.Add("--task-workers=0");
@@ -240,9 +287,11 @@ internal static class AnalysisLauncher {
         }
         arguments.Add("--ramlimit-mb=" + tree);
         arguments.Add("--logfile=<stderr>");
-        arguments.AddRange(args);
-        preset = "Lc0 RamLimitMb=" + tree + (small ? " laptop fallback" : " desktop");
+        if (!checking) arguments.AddRange(args);
+        preset = "Lc0 RamLimitMb=" + tree;
+        if (tuned == null) preset += small ? " laptop fallback" : " desktop";
 #endif
+        if (tuned != null) preset += " Auto=" + tuned["lc-profile"] + "/SF" + tuned["sf-threads"];
         if (tables.Length > 0) options.Add("SyzygyPath value " + tables);
         var start = new ProcessStartInfo {
             FileName = Path.Combine(Dir, Binary),
@@ -279,11 +328,16 @@ internal static class AnalysisLauncher {
                         var setting = Regex.Match(line, @"^setoption\s+name\s+(Hash|Threads)\s+value\s+(\d+)$",
                                                   RegexOptions.IgnoreCase);
                         if (setting.Success) {
-                            if (!applied) continue;
+                            if (!applied || tuned != null) continue;
                             if (setting.Groups[1].Value.Equals("Hash",StringComparison.OrdinalIgnoreCase))
                                 line = "setoption name Hash value " +
                                        Math.Min(hash,Positive(setting.Groups[2].Value,hash));
                         }
+#else
+                        // A GUI may replay cached defaults after the first isready as well.
+                        if (tuned != null && Regex.IsMatch(line,
+                            @"^setoption\s+name\s+(Threads|TaskWorkers|MaxConcurrentSearchers|MaxPrefetch|MinibatchSize|BackendOptions|Backend|RamLimitMb)\s+value\b",
+                            RegexOptions.IgnoreCase)) continue;
 #endif
                         if (go) {
                             lastInfo = "";

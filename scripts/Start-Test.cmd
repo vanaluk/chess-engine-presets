@@ -1,8 +1,16 @@
 @echo off
 setlocal
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0Test-Chess.ps1" %*
-set "test_exit=%ERRORLEVEL%"
+if not "%~1"=="" goto custom
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%~dp0Test-Chess.ps1" -AutoTune
+set "rc=%ERRORLEVEL%"
+if not "%rc%"=="0" goto failed
+timeout /t 12 /nobreak >nul 2>&1
+exit /b 0
+:failed
 echo.
-if not "%test_exit%"=="0" echo Some tests failed. See above.
+echo Auto-tuning could not finish. See the message above.
 pause
-exit /b %test_exit%
+exit /b %rc%
+:custom
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%~dp0Test-Chess.ps1" %*
+exit /b %ERRORLEVEL%

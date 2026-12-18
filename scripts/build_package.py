@@ -66,6 +66,8 @@ def assemble(args):
         ("launchers/AnalysisLauncher.cs", base / "source/AnalysisLauncher.cs"),
         ("scripts/Test-Chess.ps1", base / "tools/Test-Chess.ps1"),
         ("scripts/Start-Test.cmd", base / "tools/Start-Test.cmd"),
+        ("scripts/Restore-Settings.cmd", base / "tools/Restore-Settings.cmd"),
+        ("scripts/AutoSettings.ps1", base / "tools/AutoSettings.ps1"),
         ("scripts/syzygy-345.sha256", base / "syzygy/3-4-5.sha256"),
     ]:
         shutil.copyfile(ROOT / src, dst)
