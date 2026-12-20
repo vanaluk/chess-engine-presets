@@ -16,11 +16,11 @@ if ($AutoTune -and ($Restore -or $Mode -ne 'All')) { throw 'Автонастро
 Add-Type -AssemblyName Microsoft.VisualBasic
 $ram = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
 if (-not $Root) {
-  foreach ($dir in @($PSScriptRoot, (Split-Path -Parent $PSScriptRoot), (Join-Path $PSScriptRoot 'for-father'), (Join-Path (Split-Path -Parent $PSScriptRoot) 'for-father'))) {
+  foreach ($dir in @($PSScriptRoot, (Split-Path -Parent $PSScriptRoot), (Join-Path $PSScriptRoot 'chess-analysis'), (Join-Path (Split-Path -Parent $PSScriptRoot) 'chess-analysis'))) {
     if (Test-Path -LiteralPath (Join-Path $dir 'leela\lc0-engine.exe')) { $Root = $dir; break }
   }
 }
-if (-not $Root) { throw 'Specify -Root with the path to the extracted for-father folder.' }
+if (-not $Root) { throw 'Specify -Root with the path to the extracted package folder.' }
 $Root = (Resolve-Path -LiteralPath $Root).Path
 $lock = $null
 try {
@@ -167,7 +167,7 @@ function Invoke-ChessTrial($spec,$round) {
   $proc.StartInfo.RedirectStandardOutput = $true
   $proc.StartInfo.RedirectStandardError = $true
   $script:versionName = ''
-  if (-not $proc.Start()) { throw "Cannot start $($spec.Exe)" }
+  if (-not (Start-UciProcess $proc)) { throw "Cannot start $($spec.Exe)" }
   $errorsRead = $proc.StandardError.ReadToEndAsync()
   try {
     Send-UciLine 'uci'

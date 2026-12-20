@@ -13,7 +13,7 @@ __pycache__/
 nets/
 syzygy/
 lc0-bin/
-for-father/
+chess-analysis/
 dist/
 analysis-status.txt
 chess-*.csv

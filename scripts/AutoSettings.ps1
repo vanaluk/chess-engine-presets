@@ -1,4 +1,22 @@
 ﻿# Dot-sourced by Test-Chess.ps1. Windows PowerShell 5.1, no external modules.
+function Start-UciProcess([Diagnostics.Process]$Process) {
+    # A UTF-8 BOM before "uci" makes both engines reject their first command.
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    if ($Process.StartInfo.PSObject.Properties['StandardInputEncoding']) {
+        $Process.StartInfo.StandardInputEncoding = $utf8
+        return $Process.Start()
+    }
+    # Windows PowerShell 5.1 inherits Console.InputEncoding when it opens stdin.
+    $original = [Console]::InputEncoding
+    if ($original.GetPreamble().Length -eq 0) { return $Process.Start() }
+    try {
+        [Console]::InputEncoding = $utf8
+        return $Process.Start()
+    } finally {
+        [Console]::InputEncoding = $original
+    }
+}
+
 function Select-ChessProfile($specs, $rows, $keys, [int]$repeat) {
     $valid = @()
     foreach ($spec in $specs) {
@@ -126,7 +144,7 @@ function Test-ChessCandidate($lc, $sf, [string]$base) {
         $proc.StartInfo.RedirectStandardInput = $true
         $proc.StartInfo.RedirectStandardOutput = $true
         $proc.StartInfo.RedirectStandardError = $true
-        if (-not $proc.Start()) { throw "Не удалось запустить $name" }
+        if (-not (Start-UciProcess $proc)) { throw "Не удалось запустить $name" }
         $err = $proc.StandardError.ReadToEndAsync()
         $tracking = $false
         try {

@@ -9,6 +9,7 @@ import zipfile
 from fetch_syzygy import checksum, hashes
 
 ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_NAME = "chess-analysis"
 CSC = Path(os.environ.get("WINDIR", "C:/Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 NET = "BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz"
 PINNED = {
@@ -25,8 +26,9 @@ def compile_exe(path, symbol):
 
 
 def assemble(args):
-    base = args.output / "for-father"
-    if base.exists() or (args.output / "for-father.zip").exists():
+    base = args.output / PACKAGE_NAME
+    archive = args.output / f"{PACKAGE_NAME}.zip"
+    if base.exists() or archive.exists():
         raise FileExistsError("Choose a fresh output directory")
     for name, path in [("lc0.exe", args.lc0 / "lc0.exe"),
                        ("stockfish.exe", args.stockfish), (NET, args.network)]:
@@ -71,7 +73,6 @@ def assemble(args):
         ("scripts/syzygy-345.sha256", base / "syzygy/3-4-5.sha256"),
     ]:
         shutil.copyfile(ROOT / src, dst)
-    archive = args.output / "for-father.zip"
     with zipfile.ZipFile(archive, "x") as z:
         for path in sorted(base.rglob("*")):
             if path.is_file():

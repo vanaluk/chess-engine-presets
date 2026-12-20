@@ -1,6 +1,31 @@
 ﻿# Offline tests for ranking, rejecting incomplete data, atomic activation and rollback.
 $ErrorActionPreference='Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\AutoSettings.ps1')
+# Check bytes on the wire even if this test is run from an OEM console.
+$original = [Console]::InputEncoding
+$reader = [Diagnostics.Process]::new()
+try {
+    [Console]::InputEncoding = [Text.UTF8Encoding]::new($true)
+    $reader.StartInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+    if ($PSVersionTable.PSEdition -eq 'Core') { $reader.StartInfo.FileName = Join-Path $PSHOME 'pwsh.exe' }
+    $reader.StartInfo.Arguments = '-NoProfile -NonInteractive -Command "[Console]::OpenStandardInput().ReadByte()"'
+    $reader.StartInfo.UseShellExecute = $false
+    $reader.StartInfo.CreateNoWindow = $true
+    $reader.StartInfo.RedirectStandardInput = $true
+    $reader.StartInfo.RedirectStandardOutput = $true
+    if (-not (Start-UciProcess $reader)) { throw 'Cannot start stdin probe' }
+    $reader.StandardInput.WriteLine('uci')
+    $reader.StandardInput.Close()
+    if (-not $reader.WaitForExit(15000)) { $reader.Kill(); throw 'stdin probe timed out' }
+    if ($reader.ExitCode -ne 0 -or $reader.StandardOutput.ReadToEnd().Trim() -ne '117') {
+        throw 'The first byte of uci must be the letter u'
+    }
+    if ([Console]::InputEncoding.GetPreamble().Length -ne 3) { throw 'Console encoding was not restored' }
+} finally {
+    [Console]::InputEncoding = $original
+    $reader.Dispose()
+}
+
 function New-Sample($name,$key,$round,$depth,$nps) {
     [pscustomobject]@{Profile=$name;Position=$key;Round=$round;Depth=$depth;NPS=$nps;Move='e2e4';Status='OK';Nodes=5000}
 }

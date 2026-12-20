@@ -8,7 +8,7 @@ This project configures [Lc0](https://lczero.org/) and [Stockfish 19](https://gi
 
 ## Using the portable build
 
-Extract the entire archive. With Arena closed, double-click `tools\Start-Test.cmd` once for automatic tuning on that computer. Both launchers pick up the result on their next start. In Arena or another UCI GUI, add the two programs below as new engines to avoid carrying over old GUI settings.
+Extract the entire archive. With Arena closed, double-click `tools\Start-Test.cmd` once for automatic tuning on that computer. The test saves both profiles in `auto-settings.ini` at the top of the extracted folder. Starting an engine only loads its matching profile or uses the built-in defaults. It does not run the benchmark. In Arena or another UCI GUI, add the two programs below as new engines to avoid carrying over old GUI settings.
 
 | UCI program | Use |
 | --- | --- |
@@ -79,9 +79,9 @@ Double-click `tools\Start-Test.cmd` with no arguments. The Windows PowerShell 5.
 Calling the script with arguments runs diagnostics without applying changes unless `-AutoTune` is specified. To run automatic selection explicitly, use `Start-Test.cmd -AutoTune`. Single-engine and memory modes are measurement only. The Memory run records private memory, working set and available RAM for a fixed reference profile.
 
 ~~~powershell
-.\scripts\Start-Test.cmd -Root D:\Chess\for-father -Mode Lc0 -Seconds 60 -Rounds 2
-.\scripts\Start-Test.cmd -Root D:\Chess\for-father -Mode Stockfish -Seconds 60 -Rounds 2
-.\scripts\Start-Test.cmd -Root D:\Chess\for-father -Mode Memory -Seconds 7200
+.\scripts\Start-Test.cmd -Root D:\Chess\chess-analysis -Mode Lc0 -Seconds 60 -Rounds 2
+.\scripts\Start-Test.cmd -Root D:\Chess\chess-analysis -Mode Stockfish -Seconds 60 -Rounds 2
+.\scripts\Start-Test.cmd -Root D:\Chess\chess-analysis -Mode Memory -Seconds 7200
 ~~~
 
 ## Building and testing the portable archive
@@ -94,8 +94,8 @@ python -B scripts\fetch_syzygy.py D:\Chess\tables
 .\tests\Test-Launcher.ps1
 .\tests\Test-AutoSettings.ps1
 python -B scripts\build_package.py --lc0 D:\Chess\lc0-0.33.0-rc0 --stockfish D:\Chess\stockfish\stockfish-windows-x86-64.exe --license D:\Chess\stockfish\Copying.txt --network D:\Chess\BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz --tables D:\Chess\tables --output D:\Chess\dist
-python -m zipfile -e D:\Chess\dist\for-father.zip D:\Chess\unpacked
-python -B tests\smoke.py D:\Chess\unpacked\for-father
+python -m zipfile -e D:\Chess\dist\chess-analysis.zip D:\Chess\unpacked
+python -B tests\smoke.py D:\Chess\unpacked\chess-analysis
 ~~~
 
 The unit tests exercise clock conversion, memory calculations, profile ranking and recovery. The integration test runs both launchers against the extracted engines, checks searchmoves, Stop, node limits and three- and five-piece tablebase hits, and deliberately triggers a small Lc0 visit limit. It writes status files only inside the test copy. Keep engines, DLLs, weights, tables, archives and generated logs outside Git.
