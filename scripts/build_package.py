@@ -73,6 +73,8 @@ def assemble(args):
         ("scripts/Start-Test.cmd", base / "tools/Start-Test.cmd"),
         ("scripts/Restore-Settings.cmd", base / "tools/Restore-Settings.cmd"),
         ("scripts/AutoSettings.ps1", base / "tools/AutoSettings.ps1"),
+        ("scripts/PageFile.ps1", base / "tools/PageFile.ps1"),
+        ("scripts/Restore-Pagefile.cmd", base / "tools/Restore-Pagefile.cmd"),
         ("scripts/syzygy-345.sha256", base / "syzygy/3-4-5.sha256"),
     ]:
         shutil.copyfile(ROOT / src, dst)

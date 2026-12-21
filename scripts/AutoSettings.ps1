@@ -225,7 +225,7 @@ function Get-ChessStorage([string]$base) {
     return $info
 }
 
-function Save-ChessWinners($specs, $rows, $keys, $repeat, $base, $memory, $stamp) {
+function Save-ChessWinners($specs, $rows, $keys, $repeat, $base, $memory, $stamp, $pageResult=$null) {
     Write-Host 'Comparing Lc0 results'
     $lc = Select-ChessProfile @($specs | Where-Object Engine -eq 'Lc0') $rows $keys $repeat
     Write-Host 'Comparing Stockfish results'
@@ -240,6 +240,11 @@ function Save-ChessWinners($specs, $rows, $keys, $repeat, $base, $memory, $stamp
     } else {
         'Automatic tree growth within RAM. No suitable SSD page file detected.'
     }
+    if ($pageResult -and $pageResult.Pending) {
+        # The launcher verifies actual paging volumes on every start, including after reboot.
+        $mode = 'ssd'
+        $policy = 'Lc0 will check the active SSD page file on every launch.'
+    }
     $profileText = Get-ProfileText $lc $sf $previous $memory $mode
     $report = Join-Path $base 'RESULT.txt'
     $batchText = if ($lc.Batch -eq 0) { 'Automatic' } else { [string]$lc.Batch }
@@ -248,9 +253,10 @@ function Save-ChessWinners($specs, $rows, $keys, $repeat, $base, $memory, $stamp
         "Lc0 profile $($lc.Label). Search threads $($lc.Threads). Batch size $batchText."
         "Stockfish threads $($sf.Threads)."
         'Both engines read auto-settings.ini. Memory is sized at startup.'
-        'You can now open Arena. Run tools\Restore-Settings.cmd to restore the previous settings.'
+        'Run tools\Restore-Settings.cmd to restore the previous engine settings.'
         $policy
         $storage
+        if ($pageResult) { $pageResult.Message }
         "Detailed results in chess-$stamp.csv."
     )
     Assert-EnginesClosed $base
@@ -269,5 +275,8 @@ function Save-ChessWinners($specs, $rows, $keys, $repeat, $base, $memory, $stamp
     Write-Host 'Done! Settings saved for both engines.' -ForegroundColor Green
     $summary[1..3] | ForEach-Object { Write-Host $_ }
     Write-Host $policy
-    Write-Host 'You can now open Arena. No manual engine tuning is needed.' -ForegroundColor Green
+    if ($pageResult) { Write-Host $pageResult.Message -ForegroundColor Cyan }
+    if (!$pageResult -or !$pageResult.Pending) {
+        Write-Host 'You can now open Arena. No manual engine tuning is needed.' -ForegroundColor Green
+    }
 }

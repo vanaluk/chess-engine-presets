@@ -23,3 +23,4 @@ auto-settings.pending
 tuning.lock
 tuning-backups/
 RESULT.txt
+PAGEFILE.txt

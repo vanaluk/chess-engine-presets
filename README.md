@@ -33,9 +33,21 @@ The desktop launchers reserve 8 GiB of available RAM when sizing the search at s
 
 **Lc0.** The [classic search](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/wrapper.cc#L108-L119) calculates a [visit budget](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/stoppers/stoppers.cc#L84-L101). With the supplied builds and a two-million-entry cache, the estimate is 280 million bytes for the cache and 184 bytes per visit. At `ramlimit-mb=20000` this allows about 107.17 million visits from a fresh root. The launcher may reduce the limit at startup, using a planning estimate of 450 bytes per visit and another 2 GiB for startup. Actual growth varies by position, cache occupancy and repeated visits. See [Lc0 memory guidance](https://lczero.org/play/troubleshoot/memory/).
 
+### Automatic SSD page file sizing
+
+Double-clicking `Start-Test.cmd` runs the [page file helper](scripts/PageFile.ps1) before the benchmarks. It checks physical RAM, current system commit, the configured Lc0 tree ceiling, the active page file, crash dump policy and free space. It can increase the Windows range for a single standard page file on a verified fixed NTFS SSD. With no page file it considers the system volume. It skips ambiguous, mixed or unsupported layouts and never moves a file to another drive.
+
+If an increase is possible, the helper shows the proposed range and requests administrator approval through Windows UAC. Only the sizing helper requires elevation. It rechecks available resources and switches automatic management to a custom range when needed. Declining leaves Windows settings unchanged and engine tuning continues. A successful change is verified against [Win32_PageFileSetting](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-pagefilesetting). Restart Windows after the test if prompted in `PAGEFILE.txt` or `RESULT.txt`. Windows may defer activation until startup. No automatic restart is performed. The launcher checks active paging again on every launch.
+
+Sizing is a planning estimate. The target includes current system commit, 10 GiB for engine startup and headroom, and 350 bytes per visit at the selected tree ceiling, less physical RAM. The result is rounded up to 4 GiB steps and capped at 256 GiB. The calculation leaves at least 32 GiB or 10 percent of the volume free, whichever is larger. The initial size covers the existing allocation, at least 8 GiB, and on the system drive a conservative RAM + 257 MiB allowance for larger [crash dumps](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/how-to-determine-the-appropriate-page-file-size-for-64-bit-versions-of-windows). The maximum is a growth ceiling. Larger existing sizes are preserved. Disk space and memory demand can change after setup.
+
+The original policy is saved in the administrator-owned registry value `HKLM\SOFTWARE\ChessEnginePresets\PageFileBackup`. A failed write triggers rollback. Windows changes are independent of engine calibration and can persist even if the benchmark is interrupted. Close the engines and use `tools\Restore-Pagefile.cmd` to undo the Windows change separately. The helper leaves later manual edits intact.
+
+Run `powershell.exe -NoProfile -File .\tools\PageFile.ps1 -Action Preview` from the extracted folder for a read-only preview using the standard tree budget. Use `.\Start-Test.cmd -AutoTune` to tune the engines only.
+
 ### Growing a live Lc0 tree
 
-Run `Start-Test.cmd` once after installing this release. The script checks the active Windows page files and stores `lc-growth=auto` and `lc-paging=ssd` or `ram` with the selected profile. The [launcher](launchers/Session.cs) checks the volumes again at startup. It requires local volumes reporting no seek penalty and at least 12 GiB free on each. If any check fails, growth is limited by available physical memory. Run `leela\lc0.exe --storage-info` for a read-only diagnostic. This [Windows page file](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/introduction-to-the-page-file) remains under operating system control. The launcher never changes its size or location. Windows determines when to page and may use little or no SSD space.
+Run `Start-Test.cmd` once after installing this release. The script checks the active Windows page files and stores `lc-growth=auto` and `lc-paging=ssd` or `ram` with the selected profile. The [launcher](launchers/Session.cs) checks the volumes again at startup. It requires local volumes reporting no seek penalty and at least 12 GiB free on each. If any check fails, growth is limited by available physical memory. Run `leela\lc0.exe --storage-info` for a read-only diagnostic. Only the setup helper can adjust the [Windows page file](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/introduction-to-the-page-file) size. The engine launchers have read-only access to this configuration. Windows determines when to page and may use little or no SSD space.
 
 On a visit limit during `go infinite`, the launcher sends an internal Stop and consumes the intermediate bestmove. It raises RamLimitMb by up to 2,000 engine MB and repeats the same position and search, preserving searchmoves. Lc0 reuses the live tree. A GUI Stop cancels a pending restart. Depth, node, mate, ponder and custom command-line searches do not participate. The preflight requires a real extension from 281 to 282 engine MB on a small test tree. A missing extension prevents activation.
 
@@ -74,7 +86,7 @@ Test a position with `position fen k7/2Q5/K7/8/8/8/8/8 w - - 0 1` followed by `g
 
 ## Automatic tuning on the target PC
 
-Double-click `Start-Test.cmd` with no arguments. The copy in `tools` also works. The Windows PowerShell 5.1 script uses the raw engine binaries for timing, with a warm-up and two rounds of three positions per candidate in opposite orders. Allow about 30 minutes on the desktop. All processing is local. Start with the engines closed and at least 6 GiB free on the desktop. A laptop short of memory uses a smaller test hash and can wait up to 30 seconds between trials for memory to be released.
+Double-click `Start-Test.cmd` with no arguments. The copy in `tools` also works. After the optional administrator prompt for paging, the Windows PowerShell 5.1 script uses the raw engine binaries for timing, with a warm-up and two rounds of three positions per candidate in opposite orders. Allow about 30 minutes on the desktop. All processing is local. Start with the engines closed and at least 6 GiB free on the desktop. A laptop short of memory uses a smaller test hash and can wait up to 30 seconds between trials for memory to be released.
 
 - **Lc0** compares six profiles for a desktop RTX 5090 with 32 GiB VRAM identified by nvidia-smi on GPU 0. They vary search threads, helpers, concurrency, prefetch, minibatch and stream mode. Other hardware uses three single-stream variants.
 - **Stockfish** compares physical cores when known, logical processors minus one, and all logical processors. Duplicate counts are tested once. To keep trials comparable the test hash is 512 MiB (128 MiB on a busy laptop). The operational hash and Lc0 visit limits are sized anew at every normal startup.
@@ -101,6 +113,7 @@ Use Windows x64, the .NET Framework 4 x64 compiler, Python 3.10+ and curl.exe. O
 python -B scripts\fetch_syzygy.py D:\Chess\tables
 .\tests\Test-Launcher.ps1
 .\tests\Test-AutoSettings.ps1
+.\tests\Test-PageFile.ps1
 python -B scripts\build_package.py --lc0 D:\Chess\lc0-0.33.0-rc0 --stockfish D:\Chess\stockfish\stockfish-windows-x86-64.exe --license D:\Chess\stockfish\Copying.txt --network D:\Chess\BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz --tables D:\Chess\tables --output D:\Chess\dist
 python -m zipfile -e D:\Chess\dist\chess-analysis.zip D:\Chess\unpacked
 python -B tests\smoke.py D:\Chess\unpacked\chess-analysis
@@ -109,4 +122,4 @@ D:\Chess\unpacked\chess-analysis\Start-Test.cmd -AutoTune -Seconds 3 -Rounds 1
 python -B tests\growth.py D:\Chess\unpacked\chess-analysis --history
 ~~~
 
-The unit tests exercise clock conversion, growth limits, physical and virtual memory calculations, profile ranking and recovery. The integration test runs both launchers against the extracted engines, checks searchmoves, Stop, node limits and three- and five-piece tablebase hits, and deliberately triggers a small Lc0 visit limit. It writes status files only inside the test copy. Keep engines, DLLs, weights, tables, archives and generated logs outside Git.
+The page file tests simulate Windows changes and recovery without writing any system settings. The unit tests exercise clock conversion, growth limits, physical and virtual memory calculations, profile ranking and recovery. The integration test runs both launchers against the extracted engines, checks searchmoves, Stop, node limits and three- and five-piece tablebase hits, and deliberately triggers a small Lc0 visit limit. It writes status files only inside the test copy. Keep engines, DLLs, weights, tables, archives and generated logs outside Git.

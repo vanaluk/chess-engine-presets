@@ -3,9 +3,12 @@ LONG ANALYSIS WITH LC0 AND STOCKFISH 19
 First run
 1. Extract the entire folder to a writable location. Close Arena and other engines.
 2. Double-click Start-Test.cmd in this folder. The two ordinary test rounds take
-   about 30 minutes on the target desktop. Leave the window open until it finishes.
+   about 30 minutes on the target desktop. If Windows asks for administrator
+   approval for the page file at the start, approve to apply the proposed range.
+   Leave the window open until it finishes.
 3. Check RESULT.txt. The test saves both profiles in auto-settings.ini on this PC.
-   Both launchers read the settings on startup. Repeat after a hardware change.
+   Restart Windows after the test if the report asks you to. Both launchers
+   read the settings on startup. Repeat after a hardware change.
 4. Add leela\lc0.exe and stockfish19\stockfish19.exe to Arena as UCI engines.
    Keep the files ending in -engine.exe in place. They are used by the launchers.
 
@@ -19,8 +22,16 @@ Tree growth and storage
 After tuning, Lc0 can extend the live tree in small steps without changing the
 position. Windows may use an existing SSD page file under memory pressure.
 The launcher checks the paging volumes and available memory. It uses a RAM
-budget if it cannot verify SSD paging or space is low. It never resizes a page
-file or changes Windows settings. SSD activity can slow a long search.
+budget if it cannot verify SSD paging or space is low. SSD activity can slow
+a long search.
+
+During setup, Windows may ask permission to set a custom SSD page file range.
+The initial size may occupy additional space after restarting Windows. The
+maximum limits future growth. If there is too little free space or you cancel,
+engine tuning continues without changes to Windows. See PAGEFILE.txt for the
+result. Setup never restarts Windows. Use Start-Test.cmd -AutoTune for engines
+only. To undo the page file change, run tools\Restore-Pagefile.cmd. This is
+independent of the engine settings, including if the benchmark was interrupted.
 
 The latest event is in leela\analysis-status.txt. During a tuned infinite search
 leela\analysis-*.log records the position, variations, evaluations and statistics

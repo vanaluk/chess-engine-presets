@@ -7,12 +7,15 @@ param(
   [ValidateRange(1,6)][int]$Rounds = 2,
   [string]$ResultsDir,
   [switch]$AutoTune,
+  [switch]$ConfigurePageFile,
   [switch]$Restore
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ResultsDir) { $ResultsDir = $PSScriptRoot }
 . (Join-Path $PSScriptRoot 'AutoSettings.ps1')
 if ($AutoTune -and ($Restore -or $Mode -ne 'All')) { throw 'Automatic tuning needs a full test of both engines.' }
+if ($ConfigurePageFile -and !$AutoTune) { throw 'Page file sizing requires automatic tuning.' }
+$pageResult = $null
 Add-Type -AssemblyName Microsoft.VisualBasic
 $ram = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
 if (-not $Root) {
@@ -103,6 +106,25 @@ if ($Mode -in @('All','Stockfish')) {
   }
 }
 foreach ($trial in $trials) { if (-not (Test-Path -LiteralPath $trial.Exe -PathType Leaf)) { throw "Missing $($trial.Exe)" } }
+if ($ConfigurePageFile) {
+  # Request approval up front. Only the page file helper may run elevated.
+  . (Join-Path $PSScriptRoot 'PageFile.ps1') -Action Load
+  $budget = 120000
+  $cfg = Join-Path $Root 'leela\launcher.config'
+  if (Test-Path -LiteralPath $cfg) {
+    foreach ($line in [IO.File]::ReadAllLines($cfg)) {
+      if ($line -match '^\s*tree-max-mb\s*=\s*([1-9]\d{0,7})\s*$') {
+        $budget = [math]::Min(120000,[int]$Matches[1])
+      }
+    }
+  }
+  Write-Host 'Checking the Windows page file and available SSD space...'
+  $pageResult = Request-PageSetup $budget
+  Write-Host $pageResult.Message -ForegroundColor Cyan
+  try {
+    [IO.File]::WriteAllText((Join-Path $Root 'PAGEFILE.txt'),$pageResult.Message,[Text.UTF8Encoding]::new($true))
+  } catch { Write-Warning 'Could not write the page file report.' }
+}
 function Get-UciNumber([string]$line, [string]$key) {
   if ($line -match ("\b" + $key + " (\d+)")) { return [long]$Matches[1] }
   return $null
@@ -253,11 +275,12 @@ if (Test-Path -LiteralPath $csv) {
 Write-Host "CSV: $csv"
 if ($AutoTune) {
   if ($failures) { Write-Warning 'Failed profiles will be excluded.' }
-  Save-ChessWinners $trials @(Import-Csv -LiteralPath $csv) @($positions.Keys) $Rounds $Root $ram $stamp
+  Save-ChessWinners $trials @(Import-Csv -LiteralPath $csv) @($positions.Keys) $Rounds $Root $ram $stamp $pageResult
 } elseif ($failures) { throw "$failures tests failed. See warnings above." }
 } catch {
   if ($Restore) { Write-Host 'Could not restore the settings.' -ForegroundColor Red }
-  elseif ($AutoTune) { Write-Host 'Settings unchanged. Close Arena and other large applications, then try again.' -ForegroundColor Yellow }
+  elseif ($AutoTune) { Write-Host 'Engine profiles unchanged. Close Arena and other large applications, then try again.' -ForegroundColor Yellow }
+  if ($pageResult) { Write-Host $pageResult.Message }
   Write-Host $_.Exception.Message -ForegroundColor Red
   Write-Verbose $_.ScriptStackTrace
   exit 1
