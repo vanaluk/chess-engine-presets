@@ -15,7 +15,7 @@ Extract the entire archive. With Arena closed, double-click `Start-Test.cmd` in 
 | `leela\lc0.exe` | Compare candidate moves and alternative plans on the GPU |
 | `stockfish19\stockfish19.exe` | Check critical replies and run extended single-line searches on the CPU |
 
-The `*-engine.exe` files are the upstream binaries used by the launchers. The package includes the network, CUDA libraries and full 3–5 piece Syzygy WDL and DTZ sets. It runs offline. You can move the folder as a unit. Enable infinite analysis in the GUI. Save the variations to PGN, then unload the first engine before starting the other to release its memory.
+The `*-engine.exe` files are the upstream binaries used by the launchers. The package includes the network, CUDA libraries and full 3–5 piece Syzygy WDL and DTZ sets. Both engines can run offline. By default, the launchers also [check selected endings online](#automatic-endgame-lookups). You can move the folder as a unit. Enable infinite analysis in the GUI. Save the variations to PGN, then unload the first engine before starting the other to release its memory.
 
 When available, supply the move history from the game. In Lc0 classic, [MultiPV displays the best children of the same search tree](https://github.com/LeelaChessZero/lc0/blob/v0.33.0-rc0/src/search/classic/search.cc#L244-L277). Use MultiPV 3 to inspect alternatives and PerPVCounters to see visits per line. Return to total counters when monitoring the tree budget. In [Stockfish](https://github.com/official-stockfish/Stockfish/blob/sf_19/src/search.cpp#L284-L352), each additional line takes search work. Use MultiPV 1 for the deepest check of a candidate. Test its strongest counterplay by moving to the resulting position. Compare moves and evaluations over time within each engine, since the engines compute node counts and depth differently.
 
@@ -82,7 +82,21 @@ Extract the engine with its full set of DLLs into `C:\lc0`. Save [BT4-it332](htt
 
 The package builder verifies 145 WDL and 145 DTZ files (983,957,920 bytes). The [manifest](scripts/syzygy-345.sha256) comes from the [Syzygy checksums](https://github.com/niklasf/syzygy-tables.info/blob/master/checksums/sha256). Place optional 6-piece WDL and DTZ files in `syzygy\6-WDL` and `syzygy\6-DTZ`, or list their existing directories one per line in `syzygy-extra.txt` at the package root. Both launchers read that file on startup. The same layout works for 7-WDL and 7-DTZ. The size of a tablebase on disk alone does not determine the RAM limit.
 
-Test a position with `position fen k7/2Q5/K7/8/8/8/8/8 w - - 0 1` followed by `go nodes 900`. Wait for bestmove before quitting. Check for mate in one and positive tbhits. More than one mating move is legal. For a separate online lookup, [probe-tb.ps1](scripts/probe-tb.ps1) sends a FEN to Lichess only when you run it. The engine launchers never use this service.
+Test a position with `position fen k7/2Q5/K7/8/8/8/8/8 w - - 0 1` followed by `go nodes 900`. Wait for bestmove before quitting. Check for mate in one and positive tbhits. More than one mating move is legal.
+
+## Automatic endgame lookups
+
+During infinite analysis the portable launchers query the [Lichess tablebase](https://github.com/lichess-org/lila-tablebase#http-api) over HTTPS for standard positions with six or seven pieces, counting both kings, and no castling rights. Start the usual launcher and analyze in Arena. No sign-in or additional table files are required. Calibration, ponder and searches with explicit depth, node or mate limits skip the service. The default clock conversion described above still applies.
+
+A separate window displays the outcome, side to move, first move in service order and up to four alternatives. Close the window to suppress popups until reloading the engine. The same lookup also produces a UCI message and a timestamped `tablebase.txt` beside the launcher. Check the root FEN when reading an older report.
+
+- `[TB]` describes the board being analyzed. With `searchmoves`, the overall position result remains visible and the suggested move and its outcome are restricted to the requested moves.
+- `[TB-PV]` describes an ending **only if the listed moves are played**. The launcher checks the first eligible position along each of the first three principal variations once its move sequence has remained stable for two seconds. A result for a variation cannot establish the value of the starting position. The launcher never overrides UCI scores, search or bestmove. It does not probe internal nodes or increase engine tbhits.
+- DTZ counts half-moves to a pawn move, capture or mate under the tablebase policy. A tilde marks possible rounding. Check the 50-move counter and repetition history before claiming a result. A FEN does not contain earlier repetitions.
+
+**Privacy and controls.** The shipped [online-tablebase.config](package/online-tablebase.config) enables this feature. Each lookup sends the queried FEN, including side to move and counters. PGN, player names and computer profiles stay local. The service can see the requesting IP. Use only where allowed. Set `enabled=no` and reload both engines for fully offline analysis. Missing configuration also disables requests. Set `variations=no` for board-only queries or `window=no` to keep only UCI and file output. The [manual script](scripts/probe-tb.ps1) remains independent.
+
+Both launchers share up to 128 cached replies for 30 days in `%LOCALAPPDATA%\ChessEnginePresets\tablebase`. Requests are serialized, spaced by at least ten seconds and paused for at least 65 seconds on service errors. Each search budgets 12 successful uncached probes per hour. The report retains the last 12 checked endings from that search. Keep reports and caches private. The engine continues locally while the worker waits or retries. Only local Syzygy files are available inside the engine search.
 
 ## Automatic tuning on the target PC
 
@@ -117,6 +131,8 @@ python -B scripts\fetch_syzygy.py D:\Chess\tables
 python -B scripts\build_package.py --lc0 D:\Chess\lc0-0.33.0-rc0 --stockfish D:\Chess\stockfish\stockfish-windows-x86-64.exe --license D:\Chess\stockfish\Copying.txt --network D:\Chess\BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz --tables D:\Chess\tables --output D:\Chess\dist
 python -m zipfile -e D:\Chess\dist\chess-analysis.zip D:\Chess\unpacked
 python -B tests\smoke.py D:\Chess\unpacked\chess-analysis
+# Optional network integration test with synthetic positions and the default configuration.
+python -B tests\online.py D:\Chess\unpacked\chess-analysis
 # Use a disposable copy for the abbreviated calibration and extension test.
 D:\Chess\unpacked\chess-analysis\Start-Test.cmd -AutoTune -Seconds 3 -Rounds 1
 python -B tests\growth.py D:\Chess\unpacked\chess-analysis --history

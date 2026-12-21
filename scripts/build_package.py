@@ -21,7 +21,8 @@ PINNED = {
 
 def compile_exe(path, symbol):
     subprocess.run([str(CSC), "/nologo", "/optimize+", "/target:exe", "/platform:x64",
-                    "/codepage:65001", "/define:" + symbol, "/out:" + str(path),
+                    "/codepage:65001", "/reference:System.Runtime.Serialization.dll",
+                    "/define:" + symbol, "/out:" + str(path),
                     *(str(p) for p in sorted((ROOT / "launchers").glob("*.cs")))], check=True)
 
 
@@ -66,9 +67,7 @@ def assemble(args):
         ("package/syzygy-extra.txt", base / "syzygy-extra.txt"),
         ("package/SOURCES.txt", base / "SOURCES.txt"),
         ("package/Start-Test.cmd", base / "Start-Test.cmd"),
-        ("launchers/AnalysisLauncher.cs", base / "source/AnalysisLauncher.cs"),
-        ("launchers/TreeBudget.cs", base / "source/TreeBudget.cs"),
-        ("launchers/Session.cs", base / "source/Session.cs"),
+        ("package/online-tablebase.config", base / "online-tablebase.config"),
         ("scripts/Test-Chess.ps1", base / "tools/Test-Chess.ps1"),
         ("scripts/Start-Test.cmd", base / "tools/Start-Test.cmd"),
         ("scripts/Restore-Settings.cmd", base / "tools/Restore-Settings.cmd"),
@@ -78,6 +77,8 @@ def assemble(args):
         ("scripts/syzygy-345.sha256", base / "syzygy/3-4-5.sha256"),
     ]:
         shutil.copyfile(ROOT / src, dst)
+    for path in sorted((ROOT / "launchers").glob("*.cs")):
+        shutil.copyfile(path, base / "source" / path.name)
     with zipfile.ZipFile(archive, "x") as z:
         for path in sorted(base.rglob("*")):
             if path.is_file():

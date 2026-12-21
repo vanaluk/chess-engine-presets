@@ -204,6 +204,7 @@ internal static partial class AnalysisLauncher {
         var mem = Snapshot();
         checking = args.Length == 1 && args[0] == "--check-tuning";
         var tuned = Tuning(checking,mem);
+        SetupOnline();
         int available = (int)(mem.available / 1048576);
         bool small = mem.total < 48UL * 1024 * 1048576;
         int reserve = small ? 4096 : 8192;
@@ -305,6 +306,7 @@ internal static partial class AnalysisLauncher {
                             EndSearch("Stopped by the user.");
                             if (sent) continue;
                         } else if (line == "ucinewgame" || line.StartsWith("position ")) {
+                            if (online != null) online.Clear();
                             if (searching) EndSearch("Position changed.");
                             if (adaptive && (line == "ucinewgame" || line != position)) ResetLimit(p);
                             position = line == "ucinewgame" ? "position startpos" : line;

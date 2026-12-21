@@ -71,6 +71,7 @@ internal static partial class AnalysisLauncher {
 
     private static void RecordInfo(string line) {
         lastInfo = line;
+        if (online != null) online.Observe(line);
         if (!growing) return;
         var speed = Regex.Match(line,@"\bnps (\d+)");
         if (speed.Success) long.TryParse(speed.Groups[1].Value,out nps);
@@ -83,6 +84,7 @@ internal static partial class AnalysisLauncher {
     private static void BeginSearch(Process p, string command, string preset) {
         pendingLimit = 0;
         activeGo = command;
+        if (online != null) online.Start(position,command);
         watchVisits = TreeBudget.CanGrow(command);
         growing = adaptive && watchVisits;
         if (adaptive && treeLimit != initialLimit && !growing) ResetLimit(p);
@@ -121,6 +123,7 @@ internal static partial class AnalysisLauncher {
             pendingLimit = next;
             Send(p,"stop");
         } else {
+            if (online != null) online.Stop();
             searching = false;
             const string message = "Lc0 tree limit reached. Save the line and check a reply.";
             if (growing) SaveEvent(message); else Status(message);
@@ -152,6 +155,7 @@ internal static partial class AnalysisLauncher {
     }
 
     private static void EndSearch(string message) {
+        if (online != null) online.Stop();
         pendingLimit = 0;
         if (searching) {
             if (growing) SaveEvent(message);

@@ -18,6 +18,22 @@ only where engine assistance is allowed. Run one engine at a time. Compare two
 or three candidate moves in Lc0. Save the variations to PGN. Unload Lc0 before
 checking the strongest replies in Stockfish using one line (MultiPV 1).
 
+Automatic endgames
+Both launchers check six- and seven-piece positions with Lichess during
+infinite analysis. Leave online-tablebase.config unchanged to use this.
+No new calibration is needed after updating an already tuned installation.
+A window shows the result, next move and alternatives. [TB] describes the
+current board. [TB-PV] applies only after the moves shown. The engine keeps
+analyzing independently. See tablebase.txt beside the launcher for the latest
+checked positions. DTZ counts half-moves to a pawn move, capture or mate.
+A tilde means it may be rounded. Check the draw rules and game history.
+
+The service receives the queried position (FEN) and can see your IP address.
+Set enabled=no before launching to stay offline, variations=no to skip
+variations or window=no to hide the popup. Restart the engine after edits.
+Closing the popup hides it until the engine is reloaded. If the service is
+unavailable, local analysis and the included 3-5 piece tables still work.
+
 Tree growth and storage
 After tuning, Lc0 can extend the live tree in small steps without changing the
 position. Windows may use an existing SSD page file under memory pressure.

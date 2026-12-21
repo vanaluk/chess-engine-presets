@@ -21,5 +21,8 @@ See syzygy/3-4-5.sha256.
 
 Launchers and presets
 https://github.com/vanaluk/chess-engine-presets
-Build the three source/*.cs files together with the .NET Framework 4 x64 csc.exe compiler,
-using /codepage:65001 /platform:x64 and /define:STOCKFISH or /define:LC0.
+Build all source/*.cs files together with the .NET Framework 4 x64 csc.exe compiler,
+using /reference:System.Runtime.Serialization.dll /codepage:65001 /platform:x64 and /define:STOCKFISH or /define:LC0.
+
+Online endgame queries
+https://github.com/lichess-org/lila-tablebase#http-api
