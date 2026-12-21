@@ -8,8 +8,7 @@ timeout /t 12 /nobreak >nul 2>&1
 exit /b 0
 :failed
 echo.
-echo Auto-tuning could not finish. See the message above.
-pause
+timeout /t 90 /nobreak >nul 2>&1
 exit /b %rc%
 :custom
 powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%~dp0Test-Chess.ps1" %*

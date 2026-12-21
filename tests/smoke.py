@@ -117,7 +117,7 @@ def check_cap(root):
         p.until("^readyok$")
         p.send("position startpos\ngo infinite")
         p.until("Lc0 tree limit reached", 90)
-        assert "лимит дерева" in p.status.read_text(encoding="utf-8")
+        assert "Lc0" in p.status.read_text(encoding="utf-8")
         p.send("stop")
         p.until("^bestmove ")
         print("Lc0 memory stopper OK")

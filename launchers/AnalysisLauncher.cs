@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-internal static class AnalysisLauncher {
+internal static partial class AnalysisLauncher {
 #if STOCKFISH
     private const string Binary = "stockfish19-engine.exe";
     private const string Settings = "stockfish19.config";
@@ -194,54 +194,11 @@ internal static class AnalysisLauncher {
         } catch (IOException) {} catch (UnauthorizedAccessException) {}
     }
 
-    private static void Output(Process p) {
-        string line;
-        while ((line = p.StandardOutput.ReadLine()) != null) {
-            if (line.StartsWith("info depth ") && line.Contains(" pv ")) lastInfo = line;
-            if (line.StartsWith("bestmove ") && searching) {
-                searching = watchVisits = false;
-                Status("Расчёт завершён. " + line);
-            }
-            Console.WriteLine(line);
-            Console.Out.Flush();
-        }
-    }
-
-    private static void Diagnostics(Process p) {
-        string line;
-        while ((line = p.StandardError.ReadLine()) != null) {
-            if (watchVisits && line.Contains("Reached visits limit")) {
-                watchVisits = searching = false;
-                Status("Достигнут лимит дерева Lc0. Сохраните вариант и проверьте ответ соперника.");
-                Notice("Lc0 tree limit reached. Save the line and analyse a reply.");
-            }
-            // Never forward the full Lc0 trace into a GUI's unread stderr pipe.
-            if (line.Contains("RAM limit ") || line.Contains("Found ") && line.Contains("WDL")
-                || line.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0
-                || line.Contains("Unknown command") || line.Contains("Exception"))
-                Console.Error.WriteLine(line);
-        }
-    }
-
-    private static void Guard(Process p) {
-        int low = 0;
-        while (!exiting && !p.HasExited) {
-            Thread.Sleep(1500);
-            if (!searching || Snapshot().available >= 4096UL*1048576) { low = 0; continue; }
-            if (++low < 3) continue;
-            lock (WriteLock) {
-                if (exiting || p.HasExited) return;
-                if (!searching) continue;
-                searching = false;
-                watchVisits = false;
-                Status("Мало свободной памяти. Поиск остановлен. Освободите память и перезапустите движок.");
-                Notice("Analysis stopped: less than 4 GiB of physical memory available.");
-                Send(p, "stop");
-            }
-        }
-    }
-
     private static int Run(string[] args) {
+        if (args.Length == 1 && args[0] == "--storage-info") {
+            Console.WriteLine(StorageInfo());
+            return 0;
+        }
         var cfg = Load(Settings);
         bool infinite = !Get(cfg, "infinite", "yes").Equals("no", StringComparison.OrdinalIgnoreCase);
         var mem = Snapshot();
@@ -285,10 +242,13 @@ internal static class AnalysisLauncher {
             arguments.Add("--minibatch-size=64");
             arguments.Add("--max-prefetch=32");
         }
+        ConfigureGrowth(tuned,cfg,tree,!checking && args.Length != 0);
+        tree = treeLimit;
         arguments.Add("--ramlimit-mb=" + tree);
         arguments.Add("--logfile=<stderr>");
         if (!checking) arguments.AddRange(args);
         preset = "Lc0 RamLimitMb=" + tree;
+        if (adaptive) preset += " Growth=auto Paging=" + (paging ? "ssd" : "ram");
         if (tuned == null) preset += small ? " laptop fallback" : " desktop";
 #endif
         if (tuned != null) preset += " Auto=" + tuned["lc-profile"] + "/SF" + tuned["sf-threads"];
@@ -336,24 +296,27 @@ internal static class AnalysisLauncher {
 #else
                         // A GUI may replay cached defaults after the first isready as well.
                         if (tuned != null && Regex.IsMatch(line,
-                            @"^setoption\s+name\s+(Threads|TaskWorkers|MaxConcurrentSearchers|MaxPrefetch|MinibatchSize|BackendOptions|Backend|RamLimitMb)\s+value\b",
+                            @"^setoption\s+name\s+(Threads|TaskWorkers|MaxConcurrentSearchers|MaxPrefetch|MinibatchSize|BackendOptions|Backend|RamLimitMb|NNCacheSize|LogFile)\s+value\b",
                             RegexOptions.IgnoreCase)) continue;
 #endif
-                        if (go) {
-                            lastInfo = "";
-                            searching = true;
-                            watchVisits = Regex.IsMatch(line, @"\binfinite\b") &&
-                                !Regex.IsMatch(line, @"\b(nodes|depth|mate)\b");
-                            Status("Идёт анализ. " + preset);
-                        } else if (line == "stop" && searching) {
-                            searching = watchVisits = false;
-                            Status("Анализ остановлен пользователем. " + preset);
+                        if (go) BeginSearch(p,line,preset);
+                        else if (line == "stop") {
+                            bool sent = pendingLimit != 0;
+                            EndSearch("Stopped by the user.");
+                            if (sent) continue;
+                        } else if (line == "ucinewgame" || line.StartsWith("position ")) {
+                            if (searching) EndSearch("Position changed.");
+                            if (adaptive && (line == "ucinewgame" || line != position)) ResetLimit(p);
+                            position = line == "ucinewgame" ? "position startpos" : line;
                         }
                         Send(p,line);
                     }
                 }
-                exiting = true;
-                if (!p.HasExited) { Send(p,"quit"); p.StandardInput.Close(); }
+                lock (WriteLock) {
+                    exiting = true;
+                    EndSearch("Engine closed.");
+                    if (!p.HasExited) { Send(p,"quit"); p.StandardInput.Close(); }
+                }
             });
             try {
                 while (!p.WaitForExit(100)) {

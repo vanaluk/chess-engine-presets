@@ -23,6 +23,19 @@ internal static class LauncherTests {
         int smaller = AnalysisLauncher.TreeSize(20000, 12000, 4096, 2000000);
         if (smaller <= 280 || smaller >= 4000)
             throw new Exception("Unexpected low-memory tree limit " + smaller);
+        foreach (string bad in new[] {"go", "go ponder infinite", "go infinite depth 8",
+            "go infinite nodes 50", "go infinite mate 2", "go movetime 4", "go infinite searchmoves"}) {
+            if (TreeBudget.CanGrow(bad)) throw new Exception("Invalid extension: " + bad);
+        }
+        if (!TreeBudget.CanGrow("go infinite searchmoves e2e4 a7a8q")) throw new Exception("Missing searchmoves");
+        Expect("22000", TreeBudget.Next(20000,120000,2000,16000,true,16000,false).ToString());
+        Expect("20000", TreeBudget.Next(20000,120000,2000,16000,false,16000,false).ToString());
+        Expect("20000", TreeBudget.Next(20000,120000,2000,16000,true,5000,false).ToString());
+        Expect("20000", TreeBudget.Next(20000,120000,8000,2050,true,20000,false).ToString());
+        Expect("20000", TreeBudget.Next(20000,120000,900,16000,true,16000,false).ToString());
+        Expect("20000", TreeBudget.Next(20000,120000,20000,16000,true,16000,true).ToString());
+        Expect("120000", TreeBudget.Next(119999,999999,20000,16000,true,16000,false).ToString());
+        Expect("282", TreeBudget.Next(281,282,9000,16000,false,0,false).ToString());
         Console.WriteLine("OK: UCI clock handling, explicit limits, searchmoves and memory sizing.");
         return 0;
     }

@@ -22,7 +22,7 @@ PINNED = {
 def compile_exe(path, symbol):
     subprocess.run([str(CSC), "/nologo", "/optimize+", "/target:exe", "/platform:x64",
                     "/codepage:65001", "/define:" + symbol, "/out:" + str(path),
-                    str(ROOT / "launchers/AnalysisLauncher.cs")], check=True)
+                    *(str(p) for p in sorted((ROOT / "launchers").glob("*.cs")))], check=True)
 
 
 def assemble(args):
@@ -62,10 +62,13 @@ def assemble(args):
     for src, dst in [
         ("lc0/launcher.config", lc / "launcher.config"),
         ("stockfish/stockfish19.config", sf / "stockfish19.config"),
-        ("package/README-RU.txt", base / "ИНСТРУКЦИЯ.txt"),
+        ("package/INSTRUCTIONS.txt", base / "INSTRUCTIONS.txt"),
         ("package/syzygy-extra.txt", base / "syzygy-extra.txt"),
         ("package/SOURCES.txt", base / "SOURCES.txt"),
+        ("package/Start-Test.cmd", base / "Start-Test.cmd"),
         ("launchers/AnalysisLauncher.cs", base / "source/AnalysisLauncher.cs"),
+        ("launchers/TreeBudget.cs", base / "source/TreeBudget.cs"),
+        ("launchers/Session.cs", base / "source/Session.cs"),
         ("scripts/Test-Chess.ps1", base / "tools/Test-Chess.ps1"),
         ("scripts/Start-Test.cmd", base / "tools/Start-Test.cmd"),
         ("scripts/Restore-Settings.cmd", base / "tools/Restore-Settings.cmd"),

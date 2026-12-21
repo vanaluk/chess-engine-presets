@@ -52,7 +52,7 @@ $rows[1].Position = 'B'
 Check-Winner 'SF16'
 $rows[2].Depth = 0
 $refused = $false
-try { Check-Winner 'none' } catch { $refused = $_.Exception.Message -like 'Нет полного*' }
+try { Check-Winner 'none' } catch { $refused = $_.Exception.Message -like 'One engine has no complete*' }
 if (-not $refused) { throw 'Invalid samples were not rejected' }
 
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('test-presets-' + [guid]::NewGuid().ToString('N'))
@@ -64,6 +64,7 @@ try {
     [IO.File]::WriteAllText($tmp, "previous=default")
     Set-ChessProfile $dir $tmp 'default'
     # Simulate a failure in the second launcher's preflight. Nothing should become active.
+    function Get-ChessStorage { 'mode=ssd volumes=C: diskFreeMiB=24000 commitFreeMiB=26000' }
     function Test-ChessCandidate { throw 'simulated failure' }
     $pair = @(
         [pscustomobject]@{Engine='Lc0';Label='Light';Threads=2;Stream='true';Workers=1;Gather=1;Prefetch=32;Batch=0}
@@ -85,7 +86,7 @@ try {
     if (Test-Path -LiteralPath $current) { throw 'Default restore failed' }
 } finally {
     if (Test-Path -LiteralPath $dir) {
-        foreach ($name in @('auto-settings.pending','auto-settings.ini','РЕЗУЛЬТАТ.txt')) {
+        foreach ($name in @('auto-settings.pending','auto-settings.ini','RESULT.txt')) {
             $file = Join-Path $dir $name
             if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
         }

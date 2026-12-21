@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $ResultsDir) { $ResultsDir = $PSScriptRoot }
 . (Join-Path $PSScriptRoot 'AutoSettings.ps1')
-if ($AutoTune -and ($Restore -or $Mode -ne 'All')) { throw 'Автонастройка требует полного теста обоих движков.' }
+if ($AutoTune -and ($Restore -or $Mode -ne 'All')) { throw 'Automatic tuning needs a full test of both engines.' }
 Add-Type -AssemblyName Microsoft.VisualBasic
 $ram = New-Object Microsoft.VisualBasic.Devices.ComputerInfo
 if (-not $Root) {
@@ -28,11 +28,11 @@ if ($AutoTune -or $Restore) {
   try {
     $lock = [IO.FileStream]::new((Join-Path $Root 'tuning.lock'),[IO.FileMode]::OpenOrCreate,
       [IO.FileAccess]::ReadWrite,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
-  } catch { throw 'Проверка уже идёт или папка недоступна для записи.' }
+  } catch { throw 'Another test is active or the folder is read-only.' }
   if ($Restore) { Undo-ChessProfile $Root; return }
   Assert-EnginesClosed $Root
-  Write-Host 'Автоматический подбор настроек Лейлы и Стокфиша' -ForegroundColor Cyan
-  Write-Host 'Оставьте окно открытым до завершения. Пока идёт проверка, не запускайте Arena.'
+  Write-Host 'Automatic tuning of Lc0 and Stockfish' -ForegroundColor Cyan
+  Write-Host 'Leave this window open and keep Arena closed during the test.'
 }
 $leela = Join-Path $Root 'leela\lc0-engine.exe'
 $fish = Join-Path $Root 'stockfish19\stockfish19-engine.exe'
@@ -60,7 +60,7 @@ if (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue) {
 $desktop = $gpu -match 'RTX 5090\s*,\s*(\d+)' -and [int]$Matches[1] -ge 30000
 Write-Host "$cpu | $physical physical, $logical logical | $gpu"
 Write-Host "RAM $([math]::Round($ram.TotalPhysicalMemory/1GB,1)) GiB, available $([math]::Round($ram.AvailablePhysicalMemory/1GB,1)) GiB"
-if ($Mode -ne 'Stockfish' -and -not $desktop) { Write-Host 'Используется набор тестов с одним потоком CUDA.' }
+if ($Mode -ne 'Stockfish' -and -not $desktop) { Write-Host 'Using the single-stream CUDA test suite.' }
 if ($Mode -ne 'Memory' -and $Seconds -gt 600) { throw 'Use -Mode Memory for long measurements.' }
 $positions = [ordered]@{
   Spanish = 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4'
@@ -188,7 +188,7 @@ function Invoke-ChessTrial($spec,$round) {
     $tracking = $true
     foreach ($key in $positions.Keys) {
       $script:done++
-      Write-Host "[$script:done/$total]  $($spec.Label)  $key  $Seconds с  (круг $round из $Rounds)"
+      Write-Host "[$script:done/$total]  $($spec.Label)  $key  $Seconds s  (round $round of $Rounds)"
       Send-UciLine 'ucinewgame'
       Send-UciLine 'isready'
       $null = Read-UciUntil 'readyok' 90
@@ -230,7 +230,7 @@ function Invoke-ChessTrial($spec,$round) {
 $script:done = 0
 $total = $positions.Count * $Rounds * $trials.Count
 $minutes = [Math]::Ceiling(($total * $Seconds + $trials.Count * $Rounds * 8) / 60)
-Write-Host "Примерное время — $minutes мин. Замеров — $total."
+Write-Host "Estimated time $minutes min. Measurements $total."
 Write-Host "CSV: $csv"
 if ($Mode -eq 'Memory') { Write-Host "RAM trace: $trace" }
 $failures = 0
@@ -252,12 +252,12 @@ if (Test-Path -LiteralPath $csv) {
 } else { throw 'There were no completed measurements.' }
 Write-Host "CSV: $csv"
 if ($AutoTune) {
-  if ($failures) { Write-Warning 'Неудачные варианты будут исключены.' }
+  if ($failures) { Write-Warning 'Failed profiles will be excluded.' }
   Save-ChessWinners $trials @(Import-Csv -LiteralPath $csv) @($positions.Keys) $Rounds $Root $ram $stamp
 } elseif ($failures) { throw "$failures tests failed. See warnings above." }
 } catch {
-  if ($Restore) { Write-Host 'Не удалось восстановить настройки.' -ForegroundColor Red }
-  elseif ($AutoTune) { Write-Host 'Настройки не изменены. Закройте Arena и другие тяжёлые программы, затем повторите тест.' -ForegroundColor Yellow }
+  if ($Restore) { Write-Host 'Could not restore the settings.' -ForegroundColor Red }
+  elseif ($AutoTune) { Write-Host 'Settings unchanged. Close Arena and other large applications, then try again.' -ForegroundColor Yellow }
   Write-Host $_.Exception.Message -ForegroundColor Red
   Write-Verbose $_.ScriptStackTrace
   exit 1

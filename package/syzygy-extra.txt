@@ -1,5 +1,5 @@
-﻿# Здесь можно добавить свои таблицы для обоих движков. Один каталог на строку.
-# Укажите каталог, где лежат сами файлы .rtbw или .rtbz. Примеры
+﻿# Optional tablebase paths for both engines. One directory per line.
+# Specify the directories containing .rtbw or .rtbz files.
 # D:\syzygy\6-WDL
 # D:\syzygy\6-DTZ
-# Сохраните файл в UTF-8, затем перезапустите движок.
+# Save as UTF-8 and restart the engine.
